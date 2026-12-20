@@ -57,7 +57,27 @@ try {
   const { startRunQueueWorker, stopRunQueueWorker } = await import("../src/server/run-launcher.ts");
   const { getQualityPolicy } = await import("../src/server/quality-intelligence.ts");
   const queries = [];
-  globalDb.$on("query", ({ query }) => queries.push(query));
+  // A query promise can settle before Prisma delivers its query log.
+  // Wait for a distinct marker on that same event stream before inspecting
+  // or clearing it, so a late read or write cannot move to the next check.
+  let marker;
+  globalDb.$on("query", ({ query }) => {
+    if (query.includes("queue_test_log_boundary")) marker?.();
+    else queries.push(query);
+  });
+  const flushQueries = async () => {
+    let timeout;
+    const seen = new Promise((resolve, reject) => {
+      marker = resolve;
+      timeout = setTimeout(() => reject(new Error("Missing queue query log boundary")), 5_000);
+    });
+    try {
+      await Promise.all([seen, globalDb.$queryRaw`SELECT 1 AS queue_test_log_boundary`]);
+    } finally {
+      clearTimeout(timeout);
+      marker = undefined;
+    }
+  };
   const checkIdlePoll = async () => {
     queries.length = 0;
     try {
@@ -65,6 +85,7 @@ try {
     } finally {
       await stopRunQueueWorker();
     }
+    await flushQueries();
     assert(queries.some(sql => sql.includes("workerLeaseExpiresAt")), "lease recovery must still run");
     assert.deepEqual(queries.filter(sql => /^(BEGIN|UPDATE|DELETE|INSERT)/i.test(sql.trim())), []);
   };
@@ -73,6 +94,7 @@ try {
   await checkIdlePoll();
   queries.length = 0;
   await queue.expireRunClaim(leased.id, "former-owner");
+  await flushQueries();
   assert.equal(queries.length, 1);
   assert.match(queries[0], /^SELECT /);
   assert((await db.run.findUniqueOrThrow({ where: { id: leased.id } })).workerLeaseExpiresAt > new Date());
@@ -87,17 +109,21 @@ try {
   // The watchdog polls managed data cleanup in parallel with connector
   // updates. An empty cleanup queue must not reserve the SQLite writer.
   const { claimRunDataCleanup } = await import("../src/server/managed-data.ts");
+  await flushQueries();
   queries.length = 0;
   assert.equal(await claimRunDataCleanup(globalDb), null);
   assert.equal(await claimRunDataCleanup(globalDb, "private-test-location"), null);
+  await flushQueries();
   assert.equal(queries.length, 2);
   assert(queries.every(sql => sql.startsWith("SELECT ")));
   const policy = await getQualityPolicy(workspace.id);
   await db.qualityPolicy.update({ where: { workspaceId: workspace.id }, data: { retryLimit: 3 } });
+  await flushQueries();
   queries.length = 0;
   const saved = await getQualityPolicy(workspace.id);
   assert.equal(saved.id, policy.id);
   assert.equal(saved.retryLimit, 3);
+  await flushQueries();
   assert.equal(queries.length, 1);
   assert.match(queries[0], /^SELECT /);
   const runs = await Promise.all(Array.from({ length: 5 }, () => db.run.create({ data })));
