@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TestImprint Recorder Fixture</title>
+<style>
+  body { font: 14px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; max-width: 640px; margin: 40px auto; padding: 20px; color: #0f172a; }
+  h1 { margin-top: 0; }
+  section { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  section h2 { margin: 0 0 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #64748b; }
+  label { display: block; font-size: 12px; color: #475569; margin-top: 8px; }
+  input, select, textarea { display: block; width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 4px; margin-top: 2px; box-sizing: border-box; }
+  button { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; margin-right: 6px; margin-top: 8px; }
+  .btn-primary { background: #06b6d4; color: white; }
+  .btn-danger { background: #f43f5e; color: white; }
+  .tailwind-ish { padding: 6px 12px; }
+  .log { background: #0f172a; color: #94e2d5; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 12px; min-height: 60px; white-space: pre-wrap; }
+  nav a { margin-right: 12px; }
+</style>
+</head>
+<body>
+<h1>TestImprint Recorder Fixture</h1>
+<p>Use this page to exercise every capture path.</p>
+
+<section>
+  <h2>1. Click targets (selector quality)</h2>
+  <button id="simple-id" class="btn-primary">Click me (id)</button>
+  <button data-testid="primary-cta" class="btn-primary">Click me (data-testid)</button>
+  <button aria-label="Close dialog" class="btn-danger">✕</button>
+  <!-- Tailwind-like utility classes that should be filtered out of selectors -->
+  <button class="hover:bg-red-500 md:px-4 sc-a1b2c3d tailwind-ish">Unstable classes</button>
+  <br>
+  <a href="#/dashboard" id="spa-link">SPA link (pushes state)</a>
+</section>
+
+<section>
+  <h2>2. Inputs</h2>
+  <label>Text (name="username")
+    <input type="text" name="username" placeholder="Your username">
+  </label>
+  <label>Password (sensitive flag expected)
+    <input type="password" name="password" placeholder="Password">
+  </label>
+  <label>Email (type=email)
+    <input type="email" name="email" placeholder="you@example.com">
+  </label>
+  <label>Textarea
+    <textarea name="bio" rows="2" placeholder="Short bio"></textarea>
+  </label>
+</section>
+
+<section>
+  <h2>3. Checkbox / Radio / Select</h2>
+  <label><input type="checkbox" name="subscribe"> Subscribe</label>
+  <label><input type="radio" name="plan" value="free"> Free</label>
+  <label><input type="radio" name="plan" value="pro"> Pro</label>
+  <label>Country
+    <select name="country">
+      <option value=""> - </option>
+      <option value="us">United States</option>
+      <option value="uk">United Kingdom</option>
+      <option value="jp">Japan</option>
+    </select>
+  </label>
+</section>
+
+<section>
+  <h2>4. Form submit via Enter</h2>
+  <form id="search-form" onsubmit="event.preventDefault(); log('form submitted');">
+    <label>Search (press Enter to fire keypress + submit)
+      <input type="search" name="q" placeholder="Type and press Enter">
+    </label>
+  </form>
+</section>
+
+<section>
+  <h2>5. SPA navigation</h2>
+  <button id="push-state" class="btn-primary">pushState /page-2</button>
+  <button id="replace-state">replaceState /page-3</button>
+  <p>Current path: <code id="path">/recorder-fixture.html</code></p>
+</section>
+
+<section>
+  <h2>Event log</h2>
+  <div class="log" id="log"></div>
+</section>
+
+<script>
+  const log = (msg) => {
+    const el = document.getElementById('log');
+    el.textContent += '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n';
+    el.scrollTop = el.scrollHeight;
+  };
+  const pathEl = document.getElementById('path');
+  const syncPath = () => pathEl.textContent = location.pathname + location.search + location.hash;
+
+  document.getElementById('push-state').onclick = () => { history.pushState({}, '', '/page-2'); syncPath(); log('pushState /page-2'); };
+  document.getElementById('replace-state').onclick = () => { history.replaceState({}, '', '/page-3'); syncPath(); log('replaceState /page-3'); };
+  window.addEventListener('popstate', () => { syncPath(); log('popstate'); });
+
+  // Log every relevant event the recorder should see.
+  ['click','change','input','keydown','submit'].forEach((ev) => {
+    document.addEventListener(ev, (e) => {
+      if (ev === 'keydown' && e.key !== 'Enter') return;
+      const t = e.target;
+      const label = t.tagName + (t.name ? '[name=' + t.name + ']' : t.id ? '#' + t.id : '');
+      log(ev + ' → ' + label);
+    }, true);
+  });
+</script>
+</body>
+</html>

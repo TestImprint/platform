@@ -1,0 +1,129 @@
+/* Keep the signed-in palette local to the workspace, including its dialogs.
+   Public pages, captured screens and report previews retain their own colors. */
+.workspace-shell.light {
+  color-scheme: light;
+  --workspace-canvas: #f5f8fb;
+  --workspace-panel: #fff;
+  --workspace-input: #fff;
+  --workspace-sidebar: #fff;
+  --workspace-text: #15243b;
+  --workspace-muted: #52647b;
+  --workspace-border: #cfdae6;
+  --workspace-hover: #edf3f8;
+  --workspace-accent: #006d85;
+  --workspace-accent-soft: #def4f8;
+  --workspace-accent-ink: #fff;
+  color: var(--workspace-text);
+  accent-color: var(--workspace-accent);
+
+  /* The original dashboard uses white for foregrounds and translucent
+     separators. Its status colors also need enough contrast on white. */
+  --color-white: var(--workspace-text);
+  --color-obsidian: #fff;
+  --color-slate-100: #172840;
+  --color-slate-200: #223550;
+  --color-slate-300: #354961;
+  --color-slate-400: #495d76;
+  --color-slate-500: var(--workspace-muted);
+  --color-cyan-100: #07485f;
+  --color-cyan-200: #04556d;
+  --color-cyan-300: #005f76;
+  --color-cyan-400: var(--workspace-accent);
+  --color-cyan-500: #076e83;
+  --color-emerald-200: #01573d;
+  --color-emerald-300: #006041;
+  --color-emerald-400: #05694d;
+  --color-emerald-500: #087052;
+  --color-amber-100: #6c3a00;
+  --color-amber-200: #754000;
+  --color-amber-300: #804300;
+  --color-amber-400: #894900;
+  --color-amber-500: #905000;
+  --color-rose-100: #811335;
+  --color-rose-200: #95143c;
+  --color-rose-300: #a1143f;
+  --color-rose-400: #b01441;
+  --color-rose-500: #bd1641;
+  --color-violet-200: #542392;
+  --color-violet-300: #5b2a9f;
+  --color-violet-400: #6735b3;
+  --color-violet-500: #7040bf;
+  --color-purple-300: #662690;
+  --color-purple-400: #702998;
+  --color-indigo-300: #4338a9;
+  --color-indigo-400: #4840b4;
+  --color-sky-200: #075376;
+  --color-sky-300: #035f8f;
+  --color-blue-300: #144da6;
+  --color-blue-500: #215eb2;
+  --color-orange-300: #923809;
+}
+
+.workspace-shell.light .workspace-search-bar {
+  background: var(--workspace-panel);
+  border-color: var(--workspace-border);
+}
+
+.workspace-shell.light .eyebrow { color: var(--workspace-accent); }
+.workspace-shell.light .bg-white { --color-white: #fff; }
+.workspace-shell.light .border-slate-300 { border-color: #bccbda; }
+.workspace-shell.light .divide-slate-200 > :not(:last-child) { border-color: var(--workspace-border); }
+.workspace-shell.light .hover\:bg-slate-100:hover { background-color: var(--workspace-hover); }
+
+/* Preserve light foregrounds on filled primary and destructive actions. */
+.workspace-shell.light :is(
+  .bg-cyan-200, .bg-cyan-300, .bg-cyan-400, .bg-cyan-500, .bg-cyan-900,
+  .bg-emerald-300, .bg-emerald-400, .bg-emerald-500, .bg-amber-300, .bg-amber-400,
+  .bg-rose-300, .bg-rose-400, .bg-rose-500, .bg-violet-400, .bg-violet-500, .from-cyan-500
+) {
+  --color-white: #fff;
+  --color-slate-900: #fff;
+  --color-slate-950: #fff;
+  --color-emerald-950: #fff;
+  color: #fff;
+}
+
+/* Older editors and evidence panels still specify dark surfaces directly. */
+.workspace-shell.light :is(
+  .bg-slate-900, .bg-slate-950,
+  [class^="bg-[#0"], [class*=" bg-[#0"], [class^="bg-[#1"], [class*=" bg-[#1"],
+  [class^="bg-[#2"], [class*=" bg-[#2"], [class^="bg-[#3"], [class*=" bg-[#3"]
+) {
+  background-color: var(--workspace-panel);
+}
+
+.workspace-shell.light :is([class^="border-[#4"], [class*=" border-[#4"], [class*=" border-[#5"]) {
+  border-color: var(--workspace-border);
+}
+
+.workspace-shell.light :is(
+  .bg-black\/10, .bg-black\/15, .bg-black\/20, .bg-black\/25, .bg-black\/30,
+  .bg-slate-950\/50, .bg-slate-800\/55, .bg-\[\#414853\], thead.bg-slate-900
+) {
+  background-color: var(--workspace-hover);
+}
+
+.workspace-shell.light :is(input:not([type=checkbox], [type=radio]), textarea, select, option) {
+  background-color: var(--workspace-input);
+  border-color: #b8c8d8;
+  color: var(--workspace-text);
+}
+
+.workspace-shell.light :is(input, textarea, select):focus {
+  border-color: var(--workspace-accent);
+}
+
+.workspace-shell.light :is(input, textarea)::placeholder {
+  color: #5e7189;
+  opacity: 1;
+}
+
+.workspace-shell.light .fixed.inset-0[class*="bg-obsidian/"],
+.workspace-shell.light dialog:not([aria-label="Workspace tour"])::backdrop {
+  background-color: rgb(13 29 49 / 44%);
+}
+
+.workspace-shell.light .testimprint-rrweb-player .rr-player {
+  background: #131c28;
+  color-scheme: dark;
+}

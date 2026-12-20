@@ -1,0 +1,151 @@
+.ex-workspace {
+  container: execution / inline-size;
+  --ex-border: var(--workspace-border);
+  --ex-muted: var(--workspace-muted);
+  --ex-text: var(--workspace-text);
+  --ex-panel: var(--workspace-panel);
+  --ex-accent: var(--workspace-accent);
+  --ex-bg: var(--workspace-input);
+  --ex-soft: var(--workspace-accent-soft);
+  max-width: 1536px;
+  margin-inline: auto;
+  padding-bottom: 32px;
+  color: var(--ex-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ex-workspace :is(button,select,summary):enabled, .ex-workspace summary { cursor: pointer }
+.ex-workspace :disabled { opacity: .5; cursor: not-allowed }
+.ex-workspace :is(input,select,textarea,button,a,summary):focus-visible { outline: 2px solid var(--ex-accent); outline-offset: 2px }
+.ex-workspace svg { flex-shrink: 0 }
+.ex-workspace :is(fieldset,form,section,article,select,input) { min-width: 0 }
+.ex-workspace :is(input[type=checkbox],input[type=radio]) { accent-color: var(--ex-accent) }
+.ex-workspace :is(p,span,td).text-slate-500 { color: var(--ex-muted) }
+.ex-workspace h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.03em; font-weight: 650 }
+.ex-workspace h2 { font-size: 17px; line-height: 1.35; letter-spacing: -.015em; font-weight: 620; color: var(--ex-text) }
+.ex-workspace h3 { font-size: 14px; font-weight: 620 }
+.ex-head,.ex-tools,.ex-actions,.ex-link,.ex-button,.ex-tabs,.ex-tabs button,.ex-icon,.ex-row,.ex-status,.ex-pills,.ex-pills button {
+  display: flex; align-items: center; gap: 8px;
+}
+.ex-head,.ex-tools,.ex-actions,.ex-tabs,.ex-row { flex-wrap: wrap }
+.ex-head { margin-bottom: 20px; gap: 10px }
+.ex-head h1,.ex-tools h2,.ex-tools h3 { margin-right: auto }
+.ex-head .ex-link { margin-right: 8px }
+.ex-link { color: var(--ex-text); font-size: 13px; font-weight: 550; width: fit-content }
+.ex-link:hover,.ex-workspace a:hover { color: var(--ex-accent); text-decoration: underline; text-underline-offset: 3px }
+.ex-button,.ex-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) {
+  max-width: 100%; min-height: 36px; border: 1px solid var(--ex-border);
+  border-radius: 7px; padding: 7px 10px; background: var(--ex-bg); color: var(--ex-text); font-size: 13px; line-height: 1.45;
+}
+.ex-workspace input::placeholder, .ex-workspace textarea::placeholder { color: var(--ex-muted) }
+.ex-workspace :is(input,textarea,select):enabled:hover { border-color: var(--ex-muted) }
+.ex-workspace label { font-size: 13px; color: var(--ex-muted) }
+.ex-button { justify-content: center; gap: 6px; background: var(--ex-panel); font-weight: 550; padding-inline: 12px }
+.ex-button:enabled:hover { background: var(--workspace-hover); border-color: var(--ex-muted) }
+.ex-button.ex-primary { font-weight: 650; color: var(--workspace-accent-ink); border-color: transparent; background: var(--ex-accent) }
+.ex-primary:enabled:hover { background: color-mix(in srgb, var(--ex-accent) 90%, var(--ex-text)) }
+.ex-button.ex-small { min-height: 30px; font-size: 12px; padding: 5px 9px }
+.ex-button.ex-danger { color: var(--color-rose-300) }
+.ex-button.ex-square { padding-inline: 0; width: 36px }
+.ex-tabs { border-bottom: 1px solid var(--ex-border); gap: 4px 24px; margin-bottom: 18px }
+.ex-tabs button { margin-bottom: -1px; padding-block: 8px 11px; color: var(--ex-muted); font-weight: 550; border-bottom: 2px solid transparent; font-size: 14px }
+.ex-tabs button:hover { color: var(--ex-text) }
+.ex-tabs button:is([aria-current=page],[aria-pressed=true]) { color: var(--ex-accent); border-color: var(--ex-accent) }
+.ex-count { display: inline-block; padding: 2px 6px; border-radius: 5px; font-size: 12px; background: var(--workspace-hover); color: var(--ex-muted); font-weight: 600 }
+[aria-current=page] .ex-count,[aria-pressed=true] .ex-count { color: var(--ex-accent); background: var(--ex-soft) }
+.ex-workspace .ex-box { padding: 20px; min-width: 0; border-radius: 12px; border: 1px solid var(--ex-border); background: var(--ex-panel) }
+.ex-workspace .ex-grid { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(360px,1fr); gap: 18px; align-items: start }
+.ex-workspace .ex-grid > :only-child { grid-column: 1/-1 }
+.ex-workspace .ex-grid > * { min-width: 0 }
+.ex-workspace .ex-catalog { padding: 0 }
+.ex-catalog > * { padding: 17px 19px }
+.ex-catalog > * + * { border-top: 1px solid var(--ex-border) }
+.ex-catalog > :first-child { border-radius: 11px 11px 0 0 }
+.ex-catalog > :last-child { border-radius: 0 0 11px 11px }
+.ex-row { gap: 14px }
+.ex-row > div:first-of-type { flex: 1; min-width: min(220px, 100%) }
+.ex-row p,.ex-note { color: var(--ex-muted); font-size: 13px; line-height: 1.5; margin-top: 5px }
+.ex-icon { flex-shrink: 0; width: 36px; height: 36px; border-radius: 8px; justify-content: center; color: var(--ex-accent); background: var(--ex-soft) }
+.ex-icon svg { width: 20px; height: 20px }
+.ex-empty { display: grid; justify-items: center; gap: 8px; padding: 32px 16px; text-align: center; color: var(--ex-muted); font-size: 13px }
+.ex-empty strong { color: var(--ex-text); font-size: 15px }
+.ex-empty p { max-width: 46ch; line-height: 1.6 }
+.ex-status { color: var(--ex-muted); font-size: 12px; font-weight: 600; text-transform: capitalize }
+.ex-status::before,.ex-pills [data-tone]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor }
+.ex-workspace [data-tone=green] { color: var(--color-emerald-400) }
+.ex-workspace [data-tone=amber] { color: var(--color-amber-300) }
+.ex-pills { border: 1px solid var(--ex-border); border-radius: 11px; overflow: hidden; background: var(--ex-panel); gap: 0; margin-bottom: 18px }
+.ex-pills button { flex: 1; padding: 14px 18px; color: var(--ex-muted); font-size: 13px; font-weight: 550; gap: 8px }
+.ex-pills button + button { border-left: 1px solid var(--ex-border) }
+.ex-pills button:hover { background: var(--workspace-hover) }
+.ex-pills button[aria-pressed=true] { color: var(--ex-accent); background: var(--ex-soft); box-shadow: inset 0 -2px var(--ex-accent) }
+.ex-pills strong { margin-left: auto; color: var(--ex-text); font-size: 20px; line-height: 1.3 }
+.ex-pills [aria-pressed=true] strong { color: var(--ex-accent) }
+.ex-pills button:focus-visible { outline-offset: -3px }
+.ex-error { font-size: 13px; color: var(--color-rose-300); margin-block: 12px }
+.ex-workspace .ex-active { background: var(--ex-soft); box-shadow: inset 3px 0 0 var(--ex-accent) }
+@container execution (width < 860px) {
+  .ex-workspace .ex-grid { grid-template-columns: minmax(0,1fr) }
+  .ex-tabs { gap: 0 17px }
+  .ex-head { gap: 8px }
+  .ex-pills button { padding: 12px }
+}
+@container execution (width < 630px) {
+  .ex-workspace h1 { font-size: 26px }
+  .ex-workspace .ex-box:not(.ex-catalog),.ex-catalog > * { padding: 15px }
+  .ex-head { margin-bottom: 15px }
+  .ex-tabs button { font-size: 13px; padding-block: 8px }
+  .ex-tabs { gap: 0 14px }
+  .ex-pills button { flex-direction: column-reverse; padding: 10px 3px; gap: 3px; font-size: 12px }
+  .ex-pills [data-tone]::before { display: none }
+  .ex-pills strong { margin: 0 }
+  .ex-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) { font-size: 16px; min-height: 40px }
+  .ex-workspace :is(textarea.font-mono, pre) { font-size: 12px }
+  .ex-row { gap: 10px }
+  .ex-row > div:first-of-type { min-width: min(168px, 100%) }
+}
+
+.ex-workspace .ex-healing { grid-template-columns: minmax(290px, .8fr) minmax(0, 1.3fr) }
+.ex-suggestion { display: grid; text-align: left; width: 100%; gap: 7px; color: var(--ex-muted); font-size: 12px }
+.ex-suggestion strong { font-size: 15px; color: var(--ex-text) }
+.ex-suggestion:not(.ex-active):hover { background: var(--workspace-hover) }
+.ex-diff { margin: 14px 0; font-size: 13px; background: var(--ex-bg); border-radius: 8px; overflow: hidden }
+.ex-diff code { display: block; padding: 13px; color: var(--color-rose-300); background: color-mix(in srgb,currentColor 8%,transparent) }
+.ex-diff code + code { color: var(--color-emerald-400) }
+@container execution (width < 750px) {
+  .ex-workspace .ex-healing { grid-template-columns: minmax(0,1fr) }
+  .ex-healing > section:first-child { max-height: 38dvh; overflow-y: auto }
+  .ex-healing > section:first-child > div:first-child { position: sticky; top: 0; background: var(--ex-panel) }
+}
+
+.ex-workspace .ex-locations { grid-template-columns: minmax(0,1.65fr) minmax(310px,1fr) }
+.ex-location-stats { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; margin: 20px 0; font-size: 13px; font-weight: 550 }
+.ex-location-stats dt { color: var(--ex-muted); margin-bottom: 4px; font-weight: 400; font-size: 12px }
+.ex-code { padding: 12px; margin: 16px 0; border: 1px solid var(--ex-border); border-radius: 8px; white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--ex-bg) }
+@container execution (width < 790px) {
+  .ex-workspace .ex-locations { grid-template-columns: minmax(0,1fr) }
+}
+
+.ex-workspace label > span:first-child:has(+ :is(input,textarea,select)) { display: block; margin-bottom: 5px }
+.ex-workspace .ex-jump { display: none }
+.ex-lab .ex-grid > :first-child > h2 { margin-bottom: 16px }
+.ex-lab .ex-grid .ex-box > p, .ex-data .ex-grid .ex-box > p { font-size: 13px }
+.ex-lab .ex-grid .ex-box > form { margin-top: 16px }
+.ex-lab .ex-grid .ex-box > form label > span { line-height: 1.3 }
+.ex-workspace .ex-grid pre { max-width: 100%; overflow-wrap: anywhere }
+@container execution (width < 860px) {
+  .ex-workspace .ex-jump { display: flex }
+}
+@container execution (width < 500px) {
+  .ex-workspace:not(.ex-lab) .ex-head .ex-link { order: 1; flex-basis: 100% }
+  .ex-profile-head .ex-square { display: none }
+  .ex-workspace .ex-head { row-gap: 12px }
+  .ex-workspace .ex-head .ex-button { padding-inline: 9px; font-size: 12px }
+  .ex-workspace .ex-grid .ex-box .grid-cols-2 { grid-template-columns: minmax(0,1fr) }
+}
+@container execution (width < 365px) {
+  .ex-workspace h1 { font-size: 23px }
+  .ex-workspace .ex-head .ex-square { padding-inline: 0 }
+  .ex-workspace .ex-head .ex-button { gap: 4px }
+}

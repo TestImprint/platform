@@ -1,0 +1,60 @@
+{
+  "name": "testimprint-playwright",
+  "version": "0.2.0",
+  "description": "Report Playwright test outcomes, retries and diagnostic steps to TestImprint.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist",
+    "test": "npm run build && node --test test/reporter.test.mjs",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "playwright",
+    "reporter",
+    "testimprint",
+    "test-management"
+  ],
+  "peerDependencies": {
+    "@playwright/test": ">=1.30"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^20",
+    "tsup": "^8.0.2",
+    "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TestImprint/testimprint-javascript.git",
+    "directory": "packages/testimprint-playwright"
+  },
+  "homepage": "https://github.com/TestImprint/testimprint-javascript/tree/main/packages/testimprint-playwright#readme",
+  "bugs": {
+    "url": "https://github.com/TestImprint/testimprint-javascript/issues"
+  },
+  "private": true
+}

@@ -1,0 +1,509 @@
+@import "tailwindcss";
+@import "./workspace-theme.css";
+
+@theme inline {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", monospace;
+  
+  --color-indigo-950: #0a0a16;
+  --color-obsidian: #05050a;
+}
+
+/* The public site and a signed-in workspace can have different preferences. */
+@custom-variant dark (&:where(.dark, .dark *):where(:not(.workspace-shell.light, .workspace-shell.light *)));
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--color-obsidian);
+}
+
+body {
+  margin: 0;
+  color: #17202a;
+  background: linear-gradient(180deg, #f8f3eb 0%, #f2ede3 52%, #efe5d5 100%);
+  font-family: var(--font-body);
+  overflow-x: hidden;
+}
+
+.dark body,
+body:where(.dark *) {
+  color: #f1f5f9;
+  background: #05050a; /* Obsidian */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.virtual-content {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 320px;
+}
+
+:where(a),
+:where(a:visited) {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* ── Dynamic Backgrounds ── */
+.page-noise {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.15;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 1), transparent 100%);
+  z-index: 0;
+}
+
+.hero-orb {
+  position: absolute;
+  width: 40rem;
+  height: 40rem;
+  border-radius: 999px;
+  filter: blur(80px);
+  pointer-events: none;
+  animation: float 20s infinite ease-in-out alternate;
+  opacity: 0.5;
+  mix-blend-mode: screen;
+}
+
+@keyframes float {
+  0% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -50px) scale(1.1); }
+  66% { transform: translate(-20px, 20px) scale(0.9); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+/* ── Premium Panels ── */
+.panel {
+  border: 1px solid rgba(23, 32, 42, 0.08);
+  border-radius: 28px;
+  background: rgba(255, 250, 242, 0.84);
+  box-shadow: 0 24px 80px rgba(40, 28, 10, 0.08);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+:is(.dark, .dark *) .panel {
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(15, 15, 20, 0.6);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.workspace-shell {
+  --workspace-canvas: #10141a;
+  --workspace-panel: #171c24;
+  --workspace-input: #10151d;
+  --workspace-sidebar: #121820;
+  --workspace-text: #edf2fa;
+  --workspace-muted: #a1b3c8;
+  --workspace-border: #303947;
+  --workspace-hover: #202a36;
+  --workspace-accent: #51e4fa;
+  --workspace-accent-soft: #102c38;
+  --workspace-accent-ink: #08151e;
+  --app-header-height: 56px;
+  color-scheme: dark;
+}
+
+.workspace-shell .panel {
+  border-color: var(--workspace-border);
+  border-radius: 12px;
+  background: var(--workspace-panel);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.workspace-shell :is(a, button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 2px;
+}
+
+.workspace-shell :is(h1, h2, h3, [id]) {
+  scroll-margin-top: calc(var(--app-header-height) + 1rem);
+}
+
+.workspace-shell .workspace-search-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 35;
+  min-height: var(--app-header-height);
+  padding-inline-start: 3.5rem;
+  background: var(--workspace-canvas);
+}
+
+@media (min-width: 640px) {
+  .workspace-shell .workspace-search-bar { padding-inline-start: 10rem; }
+}
+
+@media (min-width: 1024px) {
+  .workspace-shell { --app-header-height: 0px; }
+  .workspace-shell .workspace-search-bar {
+    position: static;
+    z-index: auto;
+    min-height: 3rem;
+    padding-inline-start: 1.5rem;
+  }
+}
+
+/* ── Terminal Card (to be replaced by custom component, but keeping fallback) ── */
+.terminal-card {
+  border: 1px solid rgba(23, 32, 42, 0.08);
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(22, 28, 36, 0.96), rgba(15, 19, 24, 0.96));
+  box-shadow: 0 24px 80px rgba(40, 28, 10, 0.14);
+  padding: 1.5rem;
+  backdrop-filter: blur(24px);
+}
+
+:is(.dark, .dark *) .terminal-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(10, 10, 16, 0.9), rgba(5, 5, 8, 0.95));
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.1);
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #06b6d4; /* Cyan 500 */
+}
+
+/* Gradients for text */
+.text-gradient {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+:is(.dark, .dark *) .text-gradient {
+  background: linear-gradient(135deg, #60a5fa, #34d399); /* Blue to Emerald */
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ── Docs article styling ── */
+.docs-article {
+  color: #cbd5e1; /* slate-300 */
+  font-size: 0.95rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.docs-article h1 {
+  font-family: "Rubik", system-ui, sans-serif;
+  font-size: clamp(1.8rem, 3vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #fff;
+  margin: 0 0 0.5rem;
+}
+
+.docs-article :is(h1, h2, h3, h4) {
+  scroll-margin-top: 6rem;
+  line-height: 1.35;
+}
+
+.docs-article .docs-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.25rem 0;
+  border-radius: 10px;
+}
+
+.docs-article .docs-table-scroll:focus-visible {
+  outline: 1px solid #22d3ee;
+  outline-offset: 3px;
+}
+
+.docs-article .docs-table-scroll table {
+  margin: 0;
+  min-width: 28rem;
+}
+
+.docs-article .docs-screenshot {
+  margin: 1.75rem 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: #0c121b;
+}
+.docs-article a.docs-screenshot-image {
+  display: block;
+  border: 0;
+}
+.docs-screenshot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.docs-screenshot figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  font-size: 0.8rem;
+  line-height: 1.75;
+}
+.docs-screenshot figcaption > span { flex: 1 1 20rem; }
+.docs-screenshot figcaption > a { align-self: flex-end; white-space: nowrap; font-size: 0.75rem; }
+
+@media (max-width: 639px) {
+  .docs-article .docs-table-scroll table:has(th:nth-child(2):last-child) {
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .docs-article .docs-table-scroll table:has(th:nth-child(2):last-child) th:first-child {
+    width: 32%;
+  }
+  .docs-article .docs-table-scroll :is(th, td) {
+    padding: 0.6rem 0.65rem;
+    font-size: 0.875rem;
+  }
+}
+
+.docs-shell :is(button, a, summary, input):focus-visible {
+  outline: 2px solid rgba(34, 211, 238, 0.8);
+  outline-offset: 4px;
+}
+
+@media print {
+  .docs-shell { background: #fff !important; color: #111 !important; }
+  .docs-shell :is(.page-noise, .docs-header, .docs-guide-sidebar, .docs-reader-tools, .docs-page-outline, .docs-inline-outline, .docs-adjacent) { display: none !important; }
+  .docs-shell > div:last-child, .docs-reader > div { display: block !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  .docs-article { max-width: none !important; color: #222 !important; font-size: 10pt; }
+  .docs-article :is(h1, h2, h3, h4, strong, code, a) { color: #111 !important; }
+  .docs-article :is(h1, h2, h3, h4) { break-after: avoid; }
+  .docs-article pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f5f5; border-color: #ddd; break-inside: avoid; }
+  .docs-article .docs-table-scroll { overflow: visible; }
+  .docs-article table { min-width: 0 !important; font-size: 8pt; }
+  .docs-article :is(th, td) { border-color: #ccc; }
+  .docs-article .docs-screenshot { background: #fff; border-color: #ccc; break-inside: avoid; }
+  .docs-screenshot figcaption { color: #333; }
+  .docs-screenshot figcaption > a { display: none; }
+}
+
+.docs-article h2 {
+  font-family: "Rubik", system-ui, sans-serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #fff;
+  margin: 2rem 0 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.docs-article h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #fff;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.docs-article h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.docs-article p {
+  margin: 0.75rem 0;
+}
+
+.docs-article a {
+  color: #22d3ee; /* cyan-400 */
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(34, 211, 238, 0.3);
+  transition: color 120ms, border-color 120ms;
+}
+.docs-article a:hover {
+  color: #67e8f9;
+  border-bottom-color: rgba(103, 232, 249, 0.6);
+}
+
+.docs-article a.heading-anchor {
+  color: inherit;
+  border-bottom: none;
+}
+.docs-article a.heading-anchor:hover {
+  color: #22d3ee;
+}
+
+.docs-article code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.85em;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #e0f2fe;
+}
+
+.docs-article pre {
+  background: rgba(8, 10, 14, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.docs-article pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #e2e8f0;
+}
+
+.docs-article ul,
+.docs-article ol {
+  padding-left: 1.5rem;
+  margin: 0.75rem 0;
+}
+
+.docs-article ul {
+  list-style: disc;
+}
+.docs-article ol {
+  list-style: decimal;
+}
+
+.docs-article li {
+  margin: 0.25rem 0;
+}
+
+.docs-article blockquote {
+  border-left: 3px solid #06b6d4;
+  padding-left: 1rem;
+  margin: 1rem 0;
+  color: #94a3b8;
+}
+
+.docs-article table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+
+.docs-article th,
+.docs-article td {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.docs-article th {
+  background: rgba(255, 255, 255, 0.04);
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.docs-article hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 2rem 0;
+}
+
+.docs-article strong {
+  color: #fff;
+  font-weight: 600;
+}
+
+/* rrweb-player theme overrides — scoped to our flow replay so the player's
+   default white-on-blue chrome adopts the TestImprint dark/cyan palette.
+   Targets the library's Svelte-scoped class names; keep selectors loose
+   (no scope suffix) so future rrweb-player versions still match. */
+.testimprint-rrweb-player .rr-player {
+  background: rgba(15, 15, 22, 0.6);
+  border-radius: 0.75rem;
+  box-shadow: none;
+}
+.testimprint-rrweb-player [class*="rr-controller"] {
+  background: transparent !important;
+  color: rgb(226, 232, 240); /* slate-200 */
+}
+.testimprint-rrweb-player [class*="rr-timeline__time"] {
+  color: rgb(148, 163, 184) !important; /* slate-400 */
+  font-variant-numeric: tabular-nums;
+}
+.testimprint-rrweb-player [class*="rr-progress"] {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-top-color: transparent !important;
+  border-bottom-color: transparent !important;
+}
+.testimprint-rrweb-player [class*="rr-progress__step"] {
+  background: rgba(34, 211, 238, 0.18) !important; /* cyan-400 @ 18% */
+}
+.testimprint-rrweb-player [class*="rr-progress__handler"] {
+  background: rgb(34, 211, 238) !important; /* cyan-400 */
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.18);
+}
+.testimprint-rrweb-player [class*="rr-controller__btns"] button {
+  color: rgb(226, 232, 240); /* slate-200 */
+}
+/* The play / pause icons are rendered as inline SVG. Force their stroke
+   and fill so they're visible against the dark controller — the library
+   defaults assume a white background. */
+.testimprint-rrweb-player [class*="rr-controller__btns"] button svg,
+.testimprint-rrweb-player [class*="rr-controller__btns"] button svg path,
+.testimprint-rrweb-player [class*="rr-controller__btns"] button svg polygon {
+  fill: currentColor !important;
+  stroke: currentColor !important;
+}
+.testimprint-rrweb-player [class*="rr-controller__btns"] button.active svg,
+.testimprint-rrweb-player [class*="rr-controller__btns"] button.active svg path,
+.testimprint-rrweb-player [class*="rr-controller__btns"] button.active svg polygon {
+  fill: #0b0d12 !important;
+  stroke: #0b0d12 !important;
+}
+.testimprint-rrweb-player [class*="rr-controller__btns"] button:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+.testimprint-rrweb-player [class*="rr-controller__btns"] button:active {
+  background: rgba(34, 211, 238, 0.15) !important;
+}
+.testimprint-rrweb-player [class*="rr-controller__btns"] button.active {
+  background: rgb(34, 211, 238) !important;
+  color: #0b0d12 !important;
+}
+/* skip-inactive toggle */
+.testimprint-rrweb-player [class*="switch"] [class*="label"] {
+  color: rgb(148, 163, 184); /* slate-400 */
+}
+.testimprint-rrweb-player [class*="switch"] label::before {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+.testimprint-rrweb-player [class*="switch"] input[type="checkbox"]:checked + label::before {
+  background: rgb(34, 211, 238) !important; /* cyan-400 */
+}
+.testimprint-rrweb-player [class*="switch"] label::after {
+  background: rgb(241, 245, 249); /* slate-100 */
+}
+/* live cursor dot color used during playback */
+.testimprint-rrweb-player .replayer-mouse::after {
+  background: rgb(34, 211, 238) !important;
+}

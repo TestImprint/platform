@@ -1,0 +1,144 @@
+.work-page.project-manager {
+  --pd-rule: var(--workspace-border);
+  --pd-tint: color-mix(in srgb, var(--workspace-accent) 25%, var(--pd-rule));
+  max-width: 1344px;
+}
+.project-manager .work-head { align-items: center; gap: 6px 12px; margin-bottom: 26px }
+.project-manager .work-head p { flex-basis: 100%; color: var(--workspace-muted) }
+.project-manager .work-primary { padding-inline: 16px; min-height: 38px }
+.project-manager .pd-error { margin-block: 16px; color: var(--workspace-muted) }
+.pd-inbox {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2cqw, 28px);
+  min-height: 162px;
+  padding: 24px clamp(18px, 2.3cqw, 32px) 24px 0;
+  border: 1px solid var(--pd-tint);
+  border-radius: 14px;
+  background: radial-gradient(ellipse 480px 320px at 7% 60%, color-mix(in srgb, var(--workspace-accent) 10%, transparent), transparent),
+    linear-gradient(100deg, var(--workspace-accent-soft), var(--workspace-panel) 64%);
+}
+.pd-inbox::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(var(--workspace-accent) .85px, transparent 1px) 0 0 / 14px 14px;
+  mask-image: linear-gradient(90deg, black, transparent 32%, transparent 68%, #0007);
+  opacity: .21;
+  pointer-events: none;
+}
+.pd-art { position: relative; width: clamp(152px, 16cqw, 210px); flex-shrink: 0; align-self: stretch; pointer-events: none }
+.pd-inbox[data-empty=true] { min-height: 100px }
+.pd-inbox[data-empty=true] .pd-art { width: 106px }
+.pd-inbox[data-empty=true] h2 { font-size: 20px }
+.pd-art::before { content: ""; position: absolute; inset: -24px -12px -24px 6px; background: url("./project-inbox.svg") center / contain no-repeat }
+.pd-inbox-body { min-width: 0; flex: 1 }
+.pd-kicker, .pd-kicker a, .pd-links, .pd-links a { display: flex; align-items: center; gap: 6px }
+.pd-kicker a { gap: 2px; font-size: 12px; font-weight: 650; color: var(--workspace-accent) }
+.pd-kicker svg { width: 14px }
+.pd-inbox h2 { margin: 5px 0 2px; font-size: clamp(24px, 2.2cqw, 30px); line-height: 1.25; font-weight: 600; letter-spacing: -.026em }
+.pd-links { flex-wrap: wrap; gap: 0 22px; margin-top: 8px }
+.pd-links a { color: var(--workspace-muted); font-size: 13px; min-height: 28px; gap: 4px }
+.pd-links svg { margin-right: 3px; width: 15px }
+.pd-links strong { color: var(--workspace-text); font-weight: 600 }
+.pd-links a:hover, .pd-links a:hover strong, .pd-identity h3 a:hover { color: var(--workspace-accent) }
+.pd-kicker a:hover, .pd-links a:hover, .pd-identity h3 a:hover { text-decoration: underline; text-underline-offset: 3px }
+.project-manager .work-control.pd-assign { background: var(--workspace-accent-soft); color: var(--workspace-accent); border-color: var(--pd-tint); padding: 9px 15px; font-weight: 600; gap: 8px }
+.project-manager .work-control.pd-assign:hover { border-color: var(--workspace-accent); color: var(--workspace-accent) }
+.pd-tools { display: flex; gap: 10px; align-items: center; margin: 32px 0 14px }
+.pd-tools h2 { display: flex; align-items: center; gap: 9px; margin-right: auto }
+.pd-tools .work-search { width: min(260px, 33%); background: var(--workspace-panel) }
+.project-manager .pd-tools input:focus-visible { outline: 0 }
+.pd-tools .work-search input::placeholder { color: var(--workspace-muted) }
+.pd-sort { position: relative; flex-shrink: 0 }
+.pd-sort svg { position: absolute; top: 50%; transform: translateY(-50%); left: 11px; pointer-events: none; color: var(--workspace-muted) }
+.pd-sort svg:last-child { left: auto; right: 9px; width: 15px }
+.pd-sort select.work-control { padding-inline: 36px 30px; appearance: none }
+.pd-list, .pd-empty { border: 1px solid var(--pd-rule); border-radius: 12px; background: var(--workspace-panel) }
+.pd-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 3fr) repeat(4, minmax(72px, .85fr)) minmax(115px, 1fr) 44px;
+  align-items: center;
+  padding: 0 clamp(16px, 1.8cqw, 24px);
+  text-align: center;
+}
+.pd-columns { height: 44px; font-size: 12px; font-weight: 550; color: var(--workspace-muted); background: color-mix(in srgb, var(--workspace-panel), var(--workspace-canvas) 48%); border-radius: 12px 12px 0 0 }
+.pd-columns span:first-child, .pd-identity { text-align: left }
+.pd-item { min-height: 92px; padding-block: 17px; border-top: 1px solid var(--pd-rule) }
+.pd-item:last-child { border-radius: 0 0 12px 12px }
+.pd-item:hover { background: color-mix(in srgb, var(--workspace-hover) 48%, transparent) }
+.pd-identity { display: flex; gap: 14px; align-items: center; min-width: 0; padding-right: 10px }
+.pd-identity > div { min-width: 0 }
+.pd-identity h3 { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font-weight: 600; font-size: 15px; letter-spacing: -.01em }
+.pd-identity h3 a { min-width: 0 }
+.pd-identity p { color: var(--workspace-muted); font-size: 13px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.pd-folder { width: 42px; height: 42px; flex-shrink: 0; border-radius: 11px; display: grid; place-items: center; color: var(--workspace-accent); background: var(--workspace-accent-soft); border: 1px solid var(--pd-tint) }
+.pd-folder svg { width: 23px; height: 23px; fill: color-mix(in srgb, currentColor 17%, transparent) }
+.pd-number { border-radius: 8px; padding-block: 10px; font-weight: 600; overflow-wrap: anywhere }
+.pd-number[data-empty=true] { color: var(--workspace-muted); font-weight: 450 }
+.pd-number span { display: none }
+.pd-number:hover { background: var(--workspace-accent-soft); color: var(--workspace-accent) }
+.pd-actions { position: relative; justify-self: end }
+.pd-actions button { border-radius: 6px; display: grid; width: 100%; padding: 8px 12px; text-align: left }
+.pd-actions > button { color: var(--workspace-muted); padding: 8px }
+.pd-actions button:is(:hover, [aria-expanded=true]) { background: var(--workspace-hover); color: var(--workspace-text) }
+.pd-actions div { position: absolute; right: 0; top: calc(100% + 5px); z-index: 5; border: 1px solid var(--pd-rule); padding: 5px; background: var(--workspace-panel); border-radius: 9px; box-shadow: 0 8px 26px #0003; min-width: 140px }
+.pd-empty { display: grid; justify-items: center; gap: 8px; padding: 42px 20px; text-align: center }
+.pd-empty p, .pd-note { color: var(--workspace-muted); font-size: 13px }
+.project-manager dialog { background: var(--workspace-panel); color: var(--workspace-text); border-color: var(--pd-rule); padding: 24px }
+.project-manager dialog h2 { color: var(--workspace-text); font-size: 21px }
+.project-manager dialog header > button { background: transparent; border: 0; font-size: 22px; padding: 0 8px; color: var(--workspace-muted) }
+.project-manager dialog textarea { resize: vertical; min-height: 94px }
+.project-manager .pd-danger, .project-manager .pd-danger:enabled:hover, .project-manager dialog [role=alert] { color: #ff98a5 }
+.light .project-manager .pd-danger, .light .project-manager dialog [role=alert] { color: #ac2032 }
+.pd-choices { border-radius: 10px; border: 1px solid var(--pd-rule); margin-top: 8px }
+.pd-choices > *, .pd-choices dt { display: flex; align-items: center; gap: 10px }
+.pd-choices > * { padding: 12px 14px }
+.pd-choices > * + * { border-top: 1px solid var(--pd-rule) }
+.pd-choices > label { cursor: pointer }
+.pd-choices > label:hover { background: var(--workspace-hover) }
+.pd-choices :is(span, dd) { margin-left: auto; font-weight: 600 }
+.pd-choices svg { color: var(--workspace-accent) }
+@container work (width < 830px) {
+  .pd-columns { display: none }
+  .pd-item { grid-template-columns: repeat(5, 1fr); gap: 16px 4px; padding: 18px }
+  .pd-item:first-of-type { border-top: none; border-radius: 12px }
+  .pd-identity { grid-column: 1/-1; grid-row: 1; padding-right: 46px }
+  .pd-actions { grid-column: -2/-1; grid-row: 1 }
+  .pd-number { padding: 5px 0; font-size: 16px }
+  .pd-number span { display: block; font-size: 12px; font-weight: 450; color: var(--workspace-muted) }
+  .pd-inbox { flex-wrap: wrap; gap: 10px; padding: 20px }
+  .pd-art { width: 112px }
+  .pd-art::before { inset: -16px -4px -16px -18px }
+  .pd-links { gap: 0 14px }
+}
+@container work (width < 640px) {
+  .project-manager .work-head { margin-bottom: 18px; gap: 10px }
+  .project-manager .work-primary { padding-inline: 12px }
+  .pd-inbox { display: grid; grid-template-columns: minmax(0,1fr) 78px; gap: 0 6px }
+  .pd-art, .pd-inbox[data-empty=true] .pd-art { width: auto; grid-area: 1/2/3/3 }
+  .pd-art::before { inset: -14px -16px -10px -14px }
+  .pd-inbox-body { display: contents }
+  .pd-inbox h2 { font-size: 21px; margin-top: 7px }
+  .pd-inbox .pd-links { grid-column: 1/-1; margin-top: 14px }
+  .pd-links a { font-size: 12px }
+  .project-manager .pd-assign { grid-column: 1/-1; margin-top: 14px }
+  .pd-tools { flex-wrap: wrap; margin-top: 22px; gap: 12px 8px }
+  .pd-tools h2 { width: 100% }
+  .pd-tools .work-search { flex: 1; width: auto; font-size: 14px }
+  .pd-sort select.work-control { min-height: 40px; padding-inline: 30px 24px }
+  .pd-sort svg { left: 7px }
+  .pd-sort svg:last-child { right: 6px }
+  .pd-item { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 16px }
+  .pd-identity { padding-bottom: 14px; margin-bottom: 6px; border-bottom: 1px solid var(--pd-rule); gap: 10px }
+  .pd-actions { align-self: start }
+  .project-manager dialog { padding: 18px }
+}
+@container work (width < 330px) {
+  .pd-sort svg:first-child { display: none }
+  .pd-sort select.work-control { padding-left: 8px }
+  .pd-tools .work-search { font-size: 13px; padding-inline: 7px }
+  .pd-inbox { padding-inline: 16px }
+}

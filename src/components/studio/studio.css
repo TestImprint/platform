@@ -1,0 +1,66 @@
+.team-tools .work-panel a:not(.work-control):hover { color: var(--workspace-accent) }
+.team-tools .work-panel h2.work-heading { display: flex; gap: 8px; align-items: center }
+.team-tools .work-panel h2.work-heading svg { color: var(--workspace-accent); flex-shrink: 0 }
+.team-tools :where(.work-panel, .work-panel form) label > :is(input,select,textarea).work-field { margin-top: 5px }
+.team-tools .work-panel .work-control:not(.work-primary) { background: var(--workspace-input) }
+.team-tools .work-panel .work-control:not(.work-primary):enabled:hover { background: var(--workspace-hover) }
+.team-tools .work-panel .work-control[aria-pressed=true] { background: var(--workspace-accent-soft); color: var(--workspace-accent); border-color: var(--workspace-accent) }
+.studio-switcher { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: center }
+.studio-switcher .work-tabs { flex: 1 1 500px; margin-bottom: 0 }
+.studio-switcher .work-link { color: var(--workspace-accent) }
+.studio-source h3 { display: flex; gap: 9px; align-items: center }
+.studio-source fieldset > div:first-child { margin-top: 20px }
+.studio-source fieldset > label:has(textarea) { display: block }
+.studio-source textarea { min-height: 190px; line-height: 1.65 }
+.studio-source > div:first-child p { font-size: 13px; color: var(--workspace-muted) }
+.work-usage { border-top: 1px solid var(--work-rule); padding-block: 18px 5px }
+.work-usage p:first-child { color: var(--workspace-muted); font-weight: 550 }
+.work-usage strong { padding-right: 6px }
+.studio-widgets { align-items: stretch }
+.widget-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--workspace-muted) }
+.widget-count strong { font-size: 34px; line-height: 1.3; font-weight: 600; color: var(--workspace-text); margin-right: 2px }
+.widget-count svg { color: var(--workspace-accent); margin-left: auto }
+.widget-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-block: 9px; font-size: 13px }
+.widget-row + .widget-row { border-top: 1px solid var(--work-rule) }
+.widget-row small { font-size: 12px; color: var(--workspace-muted); white-space: nowrap }
+.widget-row small[data-state=passed] { color: var(--color-emerald-400) }
+.widget-row small:is([data-state=failed],[data-state=error]) { color: var(--color-rose-400) }
+.widget-row small[data-state=active] { color: var(--workspace-accent) }
+.board-filters .work-search { width: clamp(205px,24cqw,340px) }
+.board-filters select.work-field { width: 180px }
+.qa-lanes { display: grid; gap: 14px; grid-template-columns: repeat(4,minmax(0,1fr)); align-items: start }
+.qa-lanes section { padding: 0 12px 12px; background: var(--workspace-panel); border-color: var(--workspace-border) }
+.qa-lanes section:has([draggable=true]) { min-height: 178px }
+.qa-lanes section.border-cyan-300 { border-color: var(--workspace-accent); background: var(--workspace-accent-soft) }
+.qa-lanes h2 { padding: 14px 3px 12px; border-bottom: 1px solid var(--work-rule) }
+.qa-lanes article { background: var(--workspace-input); border-color: var(--work-rule) }
+.qa-lanes article[draggable=true] { cursor: grab }
+.lane-empty { display: grid; place-items: center; min-height: 112px; color: var(--workspace-muted); font-size: 13px }
+.lane-add {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--work-body);
+  border: 1px dashed var(--workspace-border);
+  border-radius: 7px;
+}
+.lane-add:hover { color: var(--workspace-accent); background: var(--workspace-accent-soft) }
+.lane-add:disabled { opacity: .5 }
+@container work (width < 980px) {
+  .qa-lanes { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .board-filters { width: 100% }
+  .studio-widgets { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .studio-widgets > section { grid-column: auto }
+}
+@container work (width < 620px) {
+  .qa-lanes, .studio-widgets { grid-template-columns: minmax(0,1fr) }
+  .lane-empty { min-height: 45px; padding-bottom: 10px }
+  .board-filters .work-search, .board-filters select.work-field { flex: 1 1 140px; width: 100% }
+  .team-tools .work-panel .flex > :where(div,label) { min-width: 0 }
+  .widget-row { flex-wrap: wrap; gap: 5px }
+}

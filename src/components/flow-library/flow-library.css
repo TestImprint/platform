@@ -1,0 +1,211 @@
+/* Actions and the filters alongside the result tabs */
+.fl-create, .fl-actions, .fl-end, .fl-suite, .fl-type, .fl-track, .fl-strip,
+.fl-key, .fl-key span, .fl-step-list small, .fl-membership a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fl-create button:first-child svg { color: var(--color-violet-400) }
+.fl-create .rh-control:is(:hover,:focus-visible) { background: var(--workspace-hover) }
+.test-library .fl-primary {
+  background: var(--accent);
+  color: var(--workspace-accent-ink);
+  border-color: transparent;
+  font-weight: 650;
+}
+.test-library .fl-primary:is(:hover,:focus-visible) { background: color-mix(in srgb, var(--accent) 88%, var(--text)) }
+.test-library .fl-primary svg { color: currentColor }
+/* Keep the Tests breakpoints in effect when the shared Runs CSS loads last. */
+.test-library .fl-new { display: none }
+.fl-toolbar { margin-top: 26px }
+.fl-toolbar .fl-select { position: relative; padding: 0; width: 130px }
+.fl-select svg { position: absolute; pointer-events: none; width: 16px; left: 10px }
+.fl-select svg:last-child { width: 14px; left: auto; right: 9px }
+.workspace-shell .fl-select select {
+  background: transparent;
+  width: 100%;
+  appearance: none;
+  text-overflow: ellipsis;
+  color: inherit;
+  padding: 8px 28px 8px 33px;
+  border-radius: inherit;
+}
+.fl-select option { background: var(--workspace-panel); color: var(--text) }
+.fl-applied { padding: 10px; font-size: 13px; color: var(--body); background: var(--workspace-panel); overflow-wrap: anywhere }
+.fl-applied button { white-space: nowrap }
+
+/* The test name opens the preview from anywhere on the row. Other actions sit above it. */
+.fl-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 11% 8% 20% 14% 108px;
+  align-items: center;
+  padding-inline: 10px;
+}
+.fl-head {
+  height: 42px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  border-bottom: 1px solid var(--workspace-border);
+  position: sticky;
+  top: var(--app-header-height);
+  background: var(--workspace-canvas);
+  z-index: 2;
+}
+.fl-head button { display: inline-flex; align-items: center; gap: 5px; justify-self: start; min-height: 30px }
+.fl-head button:hover { color: var(--text) }
+.fl-head svg, .fl-suite svg, .fl-key svg, .fl-step-list svg { width: 14px; height: 14px }
+.fl-row {
+  min-height: 65px;
+  position: relative;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--body);
+  font-size: 13px;
+}
+.fl-row:is([data-status=failed],[data-status=error]) {
+  background: color-mix(in srgb,var(--tone) 3%,transparent);
+  box-shadow: inset 2px 0 var(--tone);
+}
+.fl-row:is(:hover,:focus-within) { background: var(--workspace-hover) }
+.fl-name { padding-right: 16px; min-width: 0; overflow-wrap: anywhere }
+.fl-name button { color: var(--text); font-size: 14px; font-weight: 600; text-align: left; line-height: 1.35 }
+.fl-name button::after { content: ""; position: absolute; inset: 0 }
+.fl-name button:hover { color: var(--accent) }
+.fl-suite { gap: 6px; margin-top: 3px; color: var(--muted); font-size: 12px }
+.fl-suite small { background: var(--workspace-hover); padding-inline: 5px; border-radius: 4px; font-size: 11px }
+.fl-type { gap: 6px; color: var(--body); font-size: 13px }
+.fl-type svg { color: var(--accent) }
+.fl-type[data-type=Browser] svg { color: var(--color-sky-400) }
+.fl-type[data-type=API] svg { color: var(--color-violet-400) }
+.fl-row .fl-type span { display: none }
+.fl-type span, .fl-unused, .fl-latest, .fl-hint { color: var(--muted); font-size: 12px }
+.fl-steps { width: 34px; text-align: center }
+.fl-track, button.fl-latest, .fl-end .rh-control { position: relative; justify-self: start }
+.fl-track { font-size: 12px; color: var(--muted); gap: 10px; min-height: 36px; font-weight: 550 }
+.fl-strip { height: 21px; gap: 3px }
+.fl-strip > span { display: block; width: 9px; height: 17px; background: var(--tone); opacity: .72; border-radius: 2px }
+.fl-strip > :is([data-status=error],[data-status=failed]) { opacity: 1; height: 20px; display: grid; place-items: center }
+.fl-strip > :is([data-status=error],[data-status=failed])::after { content: ""; background: var(--workspace-canvas); height: 2px; width: 5px }
+.fl-strip > [data-status=error]::after { height: 4px; width: 4px; border-radius: 50% }
+.fl-track:hover .fl-strip > span { opacity: 1 }
+.fl-latest { display: grid; justify-items: start; gap: 2px }
+.fl-latest:hover time { color: var(--text) }
+.fl-end { justify-content: flex-end; gap: 12px; color: var(--muted) }
+.fl-end .rh-control { min-height: 32px; padding-inline: 11px; gap: 5px; background: transparent }
+.fl-end .rh-control svg { width: 14px; color: inherit }
+.fl-end .rh-control:hover { background: var(--workspace-accent-soft); color: var(--accent); border-color: var(--accent) }
+.fl-key { gap: 17px }
+.fl-key span { gap: 6px }
+.fl-key [data-status]::before { content: ""; background: var(--tone); width: 8px; height: 8px; border-radius: 2px }
+
+/* Test inspector */
+.fl-drawer { width: min(480px,100%); container: inspector / inline-size }
+.fl-actions { margin-block: 16px; justify-content: space-between; flex-wrap: wrap }
+.fl-summary { border-block: 1px solid var(--rule); padding-block: 15px; margin-block: 16px }
+.fl-summary a:hover .fl-hint, .fl-membership a:hover { color: var(--accent) }
+.fl-summary .fl-hint { display: block; margin-top: 5px }
+.fl-summary time { flex-wrap: wrap; gap: 0 6px }
+.fl-panes { border-bottom: 1px solid var(--workspace-border); margin-bottom: 14px }
+.fl-panes button { padding-bottom: 11px }
+.fl-failure {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+  padding: 12px;
+  font-size: 13px;
+  border-left: 2px solid var(--color-rose-400);
+  background: color-mix(in srgb,var(--color-rose-400) 8%,transparent);
+  color: var(--color-rose-400);
+}
+.fl-step-list li, .fl-result {
+  display: grid;
+  grid-template-columns: 26px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding-block: 12px;
+  font-size: 13px;
+  color: var(--body);
+  border-bottom: 1px solid var(--rule);
+}
+.fl-step-list li > span { text-align: center; padding-block: 4px; background: var(--workspace-hover); border-radius: 6px; font-size: 12px }
+.fl-step-list strong { color: var(--text); font-weight: 550 }
+.fl-step-list small { color: var(--tone); gap: 4px; font-size: 12px }
+.fl-result { grid-template-columns: minmax(0,1fr) 40% 54px 16px }
+.fl-result > span { text-align: right }
+.fl-result:hover { background: var(--workspace-hover) }
+.fl-membership { margin-top: 22px }
+.fl-membership a { font-size: 13px; color: var(--body); margin-top: 10px }
+.fl-membership svg { color: var(--muted) }
+
+@container library (max-width: 1020px) {
+  .fl-grid { grid-template-columns: minmax(0,1fr) 12% 21% 14% 98px }
+  .fl-steps { display: none }
+  .fl-row .fl-type { flex-wrap: wrap; gap: 2px 5px }
+  .fl-row .fl-type span { display: block; flex-basis: 100%; padding-left: 17px }
+  .fl-row .fl-strip { gap: 2px }
+  .fl-row .fl-strip > span { width: 8px }
+  .fl-end { gap: 5px }
+}
+@container library (max-width: 900px) {
+  .fl-toolbar { margin-top: 18px }
+  .fl-filters { width: 100% }
+  .fl-filters .rh-search { flex: 1 }
+  .fl-grid { padding-inline: 6px; grid-template-columns: minmax(0,1fr) 94px 153px 102px 89px }
+  .fl-track { gap: 5px }
+  .fl-end .rh-control { padding-inline: 6px }
+  .fl-latest time { font-size: 11.5px }
+}
+@container library (max-width: 713px) {
+  .fl-head, .fl-end > svg, .fl-latest time span, .fl-key span:last-child, .fl-filters kbd { display: none }
+  .fl-row {
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "name name" "type end" "track latest";
+    gap: 9px 5px;
+    padding: 15px 6px;
+  }
+  .fl-name { grid-area: name; padding: 0 }
+  .fl-name button { font-size: 15px }
+  .fl-type { grid-area: type }
+  .fl-row .fl-type span { flex-basis: auto; padding-left: 0 }
+  .fl-end { grid-area: end }
+  .fl-end .rh-control { min-height: 36px; padding-inline: 12px }
+  .fl-track, .fl-unused { grid-area: track; min-height: 30px }
+  .fl-latest { grid-area: latest; display: flex; align-items: center; justify-self: end; gap: 7px }
+  .fl-row button.fl-latest { justify-self: end; min-height: 30px }
+  .fl-latest .rh-status { font-size: 12px; gap: 4px }
+  .fl-key { gap: 10px }
+  .test-library footer { flex-wrap: wrap; margin-inline: 0; font-size: 11px }
+}
+@container library (max-width: 620px) {
+  .test-library header .fl-create { display: none }
+  .test-library .fl-new { display: flex; min-height: 40px }
+  .test-library h1 { font-size: 26px }
+  .fl-create { display: grid }
+  .fl-create .rh-control { min-height: 44px }
+  .fl-toolbar .fl-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding-bottom: 5px }
+  .fl-filters .rh-search { grid-column: 1/-1 }
+  .fl-toolbar .fl-filters label { width: 100%; min-width: 0; min-height: 40px }
+  .fl-toolbar .rh-tabs { width: 100%; max-width: 400px; justify-content: space-between; column-gap: 8px }
+  .fl-toolbar .rh-tabs button { font-size: 12px; min-height: 44px; padding-block: 10px; gap: 5px }
+  .fl-toolbar .rh-tabs span { min-width: 16px; padding-inline: 4px; font-size: 11px }
+}
+@container library (max-width: 315px) {
+  .fl-track > span:last-child { display: none }
+  .fl-row .fl-strip > span { width: 7px }
+  .fl-toolbar .rh-tabs { gap: 5px }
+  .fl-toolbar .rh-tabs span { min-width: 0; padding: 0; background: none !important }
+}
+@container inspector (max-width: 370px) {
+  .fl-summary .fl-strip { gap: 2px }
+  .fl-summary .fl-strip > span { width: 7px }
+  .fl-result { grid-template-columns: minmax(0,1fr) 80px 47px 16px; gap: 5px }
+  .fl-result time { display: grid; gap: 1px }
+  .fl-step-list li { grid-template-columns: 26px minmax(0,1fr); gap: 4px 10px }
+  .fl-step-list small { grid-column: 2 }
+}
+.fl-row .project-checkbox { position: relative; z-index: 1; }
+.fl-name button + .project-badge { margin-left: 8px; }
+@container library (max-width: 713px) {
+  .fl-row .project-row { grid-area: name; }
+}

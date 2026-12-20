@@ -1,0 +1,53 @@
+.health-layout { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(320px,1fr); gap: 18px }
+.health-layout > :is([role=alert],.health-recover) { grid-column: 1 / -1 }
+.health-layout :is([data-state],p,time) { --tone: var(--workspace-muted) }
+.health-layout :is([data-state=passed],[data-state=delivered],[data-state=healthy]) { --tone: var(--color-emerald-400) }
+.health-layout :is([data-state=attention],[data-state=pending],[data-state=queued],[data-state=retry]) { --tone: var(--color-amber-300) }
+.health-layout :is([data-state=failed],[data-state=dead],[data-state=unavailable]) { --tone: var(--color-rose-400) }
+.health-layout [data-state=error] { --tone: var(--color-violet-300) }
+.health-layout [data-state=running] { --tone: var(--workspace-accent) }
+.health-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
+.health-layout .work-heading { margin-right: auto }
+.health-layout .work-link { color: var(--workspace-accent) }
+.health-row svg { flex-shrink: 0 }
+.health-row strong { font-weight: 550; color: var(--workspace-text) }
+.health-layout p, .health-sub .health-row, .health-layout time { color: var(--workspace-muted); font-size: 13px }
+.health-state { color: var(--tone); display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600 }
+.health-state::before, .health-totals dt::before { content: ""; background: var(--tone); display: inline-block; width: 7px; height: 7px; border-radius: 50% }
+.health-checks header { padding-bottom: 12px }
+.health-check { display: grid; align-items: center; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 12px; padding: 13px 0; border-top: 1px solid var(--work-rule) }
+.health-check > svg:first-child { color: var(--tone); width: 18px; height: 18px }
+.health-check > span { color: var(--tone); font-size: 12px; font-weight: 550 }
+.health-check > svg:last-child { color: var(--workspace-muted) }
+.health-check h3, .health-totals h3 { font-weight: 600; color: var(--workspace-text) }
+.health-check p { margin-top: 2px }
+.health-layout .health-time { border-top: 1px solid var(--work-rule); padding-top: 13px; font-size: 12px }
+.health-time time, .health-sub time { font-size: 12px }
+.health-check:hover h3, .health-sub a.health-row:hover strong { color: var(--workspace-accent) }
+.health-totals { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--work-rule) }
+.health-totals .health-row { justify-content: space-between }
+.health-totals h3 { color: var(--workspace-muted); font-weight: 500 }
+.health-bar { display: flex; gap: 2px; border-radius: 4px; overflow: hidden; margin-block: 12px 14px }
+.health-bar span { background: var(--tone); min-width: 2px; height: 8px }
+.health-totals dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px 26px; font-size: 13px }
+.health-totals dl > div { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.health-totals dt::before { margin-right: 8px }
+.health-totals dd { font-weight: 600 }
+.health-activity p { margin: 20px 0 14px; border-top: 1px solid var(--work-rule); padding-top: 16px }
+.health-sub > :first-child { margin-bottom: 12px }
+.health-sub > .health-row + .health-row:not(footer) { border-top: 1px solid var(--work-rule); padding-block: 10px }
+.health-sub .health-row strong { flex: 1; min-width: 120px }
+.health-sub a.health-row svg:first-child { color: var(--color-rose-400) }
+.health-sub footer { margin-top: 16px; gap: 18px }
+.health-recover { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
+@container work (width < 865px) {
+  .health-layout { grid-template-columns: minmax(0,1fr); gap: 14px }
+}
+@container work (width < 540px) {
+  .health-check { grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: 8px }
+  .health-check svg { margin-top: 2px }
+  .health-check > svg:last-child { display: none }
+  .health-totals dl { gap: 10px }
+  .health-totals dl > div { flex-wrap: wrap }
+  .health-recover .work-control { width: 100% }
+}

@@ -1,0 +1,14 @@
+import type { GeneratedFile } from "./types";
+
+export function crc32(bytes: Uint8Array): number { let crc = 0xffffffff; for (const byte of bytes) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0); } return (crc ^ 0xffffffff) >>> 0; }
+/** Deterministic UTF-8 STORE ZIP; no dependencies, symlinks, traversal or ZIP64. */
+export function createProjectZip(files: GeneratedFile[]): Uint8Array {
+  if (!files.length || files.length > 100) throw new Error("Project ZIP needs between1 and100 files."); const encoder = new TextEncoder(), paths = new Set<string>(); const local: Uint8Array[] = [], central: Uint8Array[] = []; let offset = 0, total = 0;
+  for (const file of files) {
+    if (!file.path || file.path.length > 250 || file.path.startsWith("/") || file.path.includes("\\") || /^[A-Za-z]:/.test(file.path) || file.path.split("/").some((part) => !part || part === "." || part === "..") || Array.from(file.path).some((character) => character.charCodeAt(0) < 32) || paths.has(file.path)) throw new Error("Unsafe or duplicate project file path."); paths.add(file.path);
+    const name = encoder.encode(file.path), content = encoder.encode(file.content); total += content.length; if (total > 10 * 1024 * 1024) throw new Error("Project ZIP exceeds10MB."); const checksum = crc32(content);
+    const header = new Uint8Array(30 + name.length), view = new DataView(header.buffer); view.setUint32(0, 0x04034b50, true); view.setUint16(4, 20, true); view.setUint16(6, 0x800, true); view.setUint16(12, 0x21, true); view.setUint32(14, checksum, true); view.setUint32(18, content.length, true); view.setUint32(22, content.length, true); view.setUint16(26, name.length, true); header.set(name, 30); local.push(header, content);
+    const entry = new Uint8Array(46 + name.length), directory = new DataView(entry.buffer); directory.setUint32(0, 0x02014b50, true); directory.setUint16(4, 20, true); directory.setUint16(6, 20, true); directory.setUint16(8, 0x800, true); directory.setUint16(14, 0x21, true); directory.setUint32(16, checksum, true); directory.setUint32(20, content.length, true); directory.setUint32(24, content.length, true); directory.setUint16(28, name.length, true); directory.setUint32(42, offset, true); entry.set(name, 46); central.push(entry); offset += header.length + content.length;
+  }
+  const centralLength = central.reduce((size, item) => size + item.length, 0); const end = new Uint8Array(22), footer = new DataView(end.buffer); footer.setUint32(0, 0x06054b50, true); footer.setUint16(8, files.length, true); footer.setUint16(10, files.length, true); footer.setUint32(12, centralLength, true); footer.setUint32(16, offset, true); const output = new Uint8Array(offset + centralLength + 22); let at = 0; for (const part of [...local, ...central, end]) { output.set(part, at); at += part.length; } return output;
+}

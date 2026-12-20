@@ -1,0 +1,21 @@
+{
+  "name": "testimprint-example-webhook-receiver",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example: receive TestImprint webhooks, verify signatures, route by event type, and fetch related run details via the SDK.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "tsx server.ts"
+  },
+  "dependencies": {
+    "@testimprint/sdk": "*",
+    "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20",
+    "tsx": "^4.21.0",
+    "typescript": "^5"
+  }
+}

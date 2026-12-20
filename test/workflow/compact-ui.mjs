@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { expect } from "playwright/test";
+
+export async function checkCompactMode({ page, origin, output }) {
+  const viewport = page.viewportSize();
+  const request = page.context().request;
+  const me = origin + "/api/auth/me";
+  const initial = await (await request.get(me)).json();
+  assert.equal(initial.compactMode, false);
+  assert.equal((await request.patch(me, { data: { compactMode: "true" } })).status(), 400);
+
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  const link = name => nav.getByRole("link", { name, exact: true });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const more = button("More tools");
+  const workspaceView = page.getByRole("group", { name: "Workspace view" });
+  const mode = name => workspaceView.getByRole("button", { name, exact: true });
+  await page.getByRole("link", { name: "Open settings", exact: true }).click();
+  await expect(mode("Full")).toHaveAttribute("aria-pressed", "true");
+  await mode("Compact").click();
+  await expect(mode("Compact")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("View saved.")).toBeVisible();
+  if (output) await page.screenshot({ path: join(output, "compact-settings.png"), animations: "disabled" });
+  const historyRequests = [];
+  const trackHistory = request => {
+    if (new URL(request.url()).pathname === "/api/runs/history") historyRequests.push(request.url());
+  };
+  page.on("request", trackHistory);
+  await link("Dashboard").click();
+  await expect(page.getByRole("link", { name: "Record a test" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Run a suite" })).toBeVisible();
+  await page.reload();
+  const current = await (await request.get(me)).json();
+  assert.equal(current.compactMode, true);
+  assert.deepEqual(current.activeWorkspace, initial.activeWorkspace);
+  for (const name of ["Dashboard", "Tests", "Test Cases", "Suites", "Runs", "Failures", "Settings"]) {
+    await expect(link(name)).toBeVisible();
+  }
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(button("Test library")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Assigned failures" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Active runs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Visual reviews" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Release blockers" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Run activity" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Recent runs" })).toHaveCount(0);
+  page.off("request", trackHistory);
+  assert.deepEqual(historyRequests, [], "Compact navigation and reload must skip the run history feed");
+  const guide = page.getByRole("region", { name: "First test guide" });
+  const toggle = guide.getByText(/First test guide/);
+  await expect(toggle).toBeVisible();
+  await expect(button("Try with demo data")).toBeHidden();
+  if (output) await page.screenshot({ path: join(output, "compact-dashboard.png"), animations: "disabled" });
+  await toggle.click();
+  await expect(button("Try with demo data")).toBeVisible();
+  await toggle.click();
+  await more.click();
+  await expect(link("Device Lab")).toBeVisible();
+  await link("Releases").click();
+  await expect(page).toHaveURL(origin + "/dashboard/releases");
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await link("Dashboard").click();
+  await expect(page).toHaveURL(origin + "/dashboard");
+  await page.reload();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await button("Help and preferences").click();
+  await button("Take a tour").click();
+  const tour = page.getByRole("dialog", { name: "Workspace tour" });
+  for (let i = 0; i < 7; i++) await tour.getByRole("button", { name: "Next" }).click();
+  await expect(tour).toContainText("More tools");
+  await expect(page.getByRole("link", { name: "Releases", includeHidden: true })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button("Open navigation").click();
+  await expect(link("Test Cases")).toBeVisible();
+  if (output) await page.screenshot({ path: join(output, "compact-navigation-mobile.png"), animations: "disabled" });
+  await link("Settings").click();
+  await expect(mode("Compact")).toHaveAttribute("aria-pressed", "true");
+  await mode("Full").click();
+  await expect(mode("Full")).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize(viewport);
+  await page.goto(origin + "/dashboard");
+  await expect(button("Test library")).toHaveAttribute("aria-expanded", "false");
+  await expect(button("Try with demo data")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release blockers" })).toBeVisible();
+  console.log("Compact mode UI passed for saved preference, permissions, reduced queues, navigation, tour and mobile restoration.");
+}

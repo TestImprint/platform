@@ -1,0 +1,49 @@
+# Docker Compose 2.24+    docker compose up -d --build
+# Open http://localhost:3001/signup to create a local account.
+# Everyone who can reach this instance can sign up. Restrict access before sharing.
+# Keep the app-secrets volume with your backups. "docker compose down -v"
+# deletes the database, generated keys and stored artifacts.
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        VITE_TESTIMPRINT_SOURCE_URL: ${VITE_TESTIMPRINT_SOURCE_URL:-https://github.com/TestImprint/platform}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 90s
+    shm_size: 1gb
+    # Only forward optional credentials deliberately stored in the local file.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      TESTIMPRINT_DEPLOYMENT_MODE: self-hosted
+      PORT: "3001"
+      SUITE_SCHEDULER_DISABLED: ${SUITE_SCHEDULER_DISABLED:-0}
+      RUN_QUEUE_WORKER_DISABLED: ${RUN_QUEUE_WORKER_DISABLED:-0}
+      DATABASE_URL: ${TESTIMPRINT_DATABASE_URL:-file:/data/database/testimprint.db}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:${APP_PORT:-3001}}
+      SCREENSHOT_DIR: /data/screenshots
+      SNAPSHOT_DIR: /data/snapshots
+      MOBILE_APP_DIR: /data/mobile-apps
+      TESTIMPRINT_GIT_DIR: /data/git-definitions
+    ports:
+      - "127.0.0.1:${APP_PORT:-3001}:3001"
+    volumes:
+      - app-database:/data/database
+      - app-secrets:/data/secrets
+      - app-screenshots:/data/screenshots
+      - app-snapshots:/data/snapshots
+      - app-mobile-apps:/data/mobile-apps
+      - app-git:/data/git-definitions
+
+volumes:
+  app-database:
+  app-secrets:
+  app-screenshots:
+  app-snapshots:
+  app-mobile-apps:
+  app-git:

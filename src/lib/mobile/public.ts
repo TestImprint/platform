@@ -1,0 +1,7 @@
+/** Public run metadata deliberately excludes transport endpoints, serials and app locations. */
+export function publicMobileTarget(raw:string|null|undefined):string|null {
+  try {if(!raw)return null;const target=JSON.parse(raw);const {schemaVersion,deviceId,deviceKind,platform,driver,mode,deviceName,platformVersion,browserName,providerId,appBuildId,options,cohortKey}=target;const app=target.app?{kind:target.app.kind,fileName:target.app.fileName,checksum:target.app.checksum,appPackage:target.app.appPackage,bundleId:target.app.bundleId}:undefined;return JSON.stringify({schemaVersion,deviceId,deviceKind,platform,driver,mode,deviceName,platformVersion,browserName,providerId,appBuildId,options,cohortKey,app});}catch{return null;}
+}
+export function publicMobileResult(raw:string|null|undefined):string|null {
+  try{if(!raw)return null;const value=JSON.parse(raw);const safe=Object.fromEntries(['driver','deviceKind','platform','deviceName','platformVersion','cohortKey','evidenceErrors','cleanupErrors','cleanupRequired','error','nativeQuality','managedData','providerSessionId','sensitiveInput'].filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]));if(value.actualDevice&&typeof value.actualDevice==='object')safe.actualDevice=Object.fromEntries(['name','platformName','platformVersion','appium:platformVersion','deviceName','appium:deviceName','browserName'].filter(key=>Object.hasOwn(value.actualDevice,key)).map(key=>[key,value.actualDevice[key]]));return JSON.stringify(safe);}catch{return null;}
+}

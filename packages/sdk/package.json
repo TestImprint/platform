@@ -1,0 +1,48 @@
+{
+  "name": "@testimprint/sdk",
+  "version": "0.2.0",
+  "description": "Official TypeScript SDK for the TestImprint REST API. Typed bindings, namespaced resources, webhook verification.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./webhooks": {
+      "types": "./dist/webhooks.d.ts",
+      "import": "./dist/webhooks.js",
+      "require": "./dist/webhooks.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "gen:types": "openapi-typescript ../../docs/openapi.yaml -o ./src/generated/types.ts",
+    "build": "npm run gen:types && tsup",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist src/generated"
+  },
+  "keywords": [
+    "testimprint",
+    "sdk",
+    "qa",
+    "testing",
+    "playwright",
+    "typescript"
+  ],
+  "devDependencies": {
+    "@types/node": "^20",
+    "openapi-typescript": "^7.4.0",
+    "tsup": "^8.0.2",
+    "typescript": "^5"
+  },
+  "private": true
+}

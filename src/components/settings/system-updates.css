@@ -1,0 +1,40 @@
+.system-updates,
+.su-stack,
+.su-status { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start }
+.system-updates { font-size: 13px; line-height: 1.55 }
+.system-updates code { overflow-wrap: anywhere; font-size: .96em }
+.system-updates button { justify-self: start }
+.system-updates .work-control.work-primary:enabled:hover { color: var(--workspace-accent-ink) }
+.system-updates progress { width: 100%; accent-color: var(--workspace-accent); height: 7px }
+.su-row, .su-actions, .su-title, .su-indicator { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.su-row { justify-content: space-between; gap: 12px }
+.su-row > *, .su-actions > * { min-width: 0 }
+.su-actions { justify-content: end }
+.su-indicator, .su-hash summary, .su-record summary, .su-fold summary { font-weight: 550 }
+.su-indicator, .su-hash, .su-record, .su-builds dt { color: var(--workspace-muted); font-size: 12px }
+.su-indicator::before { content: ""; height: 7px; width: 7px; background: currentColor; border-radius: 50% }
+.su-indicator[data-ready=true], .su-record [data-phase=succeeded] { color: var(--color-emerald-300) }
+.su-record :is([data-phase=failed], [data-phase=recovery]) { color: var(--color-rose-300) }
+.su-status svg, .su-accent, .su-release h3 code, .system-updates .work-link { color: var(--workspace-accent) }
+.su-builds { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 2px }
+.su-builds div { flex: 1 1 150px; min-width: 0 }
+.su-builds dd { margin-top: 3px; font-size: 14px; font-weight: 550; color: var(--workspace-text) }
+.su-divider, .su-record { border-top: 1px solid var(--work-rule); padding-top: 12px }
+.su-warning { color: var(--color-amber-200); padding: 10px 14px; background: color-mix(in srgb, currentColor 7%, transparent); border-radius: 7px }
+.work-page .su-release { border-color: color-mix(in srgb, var(--workspace-accent) 40%, var(--workspace-border)) }
+.system-updates summary { cursor: pointer; list-style-position: inside }
+.system-updates summary:hover { color: var(--workspace-accent) }
+.su-fold > summary { font-size: 14px }
+.su-fold > summary + * { margin-top: 12px }
+.su-record summary { display: grid; align-items: center; grid-template-columns: auto 1fr auto minmax(100px, auto); gap: 4px 12px }
+.su-record summary::before { content: "›"; font-size: 19px; line-height: 1; font-weight: 400 }
+.su-record[open] summary::before { transform: rotate(90deg) }
+.su-record summary strong { color: var(--workspace-text); font-size: 13px; font-weight: 550 }
+.su-record summary span { text-align: end }
+.su-record p { margin: 5px 0 0 18px }
+@container settings (width < 590px) {
+  .su-record summary { grid-template-columns: auto 1fr auto }
+  .su-record time { grid-area: 2 / 2 / 3 / 4 }
+  .su-actions { justify-content: start }
+  .su-stack, .su-status { gap: 12px }
+}

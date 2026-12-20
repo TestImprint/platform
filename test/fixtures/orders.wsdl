@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" targetNamespace="urn:orders"
+    xmlns:o="urn:orders" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:s="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:s12="http://schemas.xmlsoap.org/wsdl/soap12/">
+  <types>
+    <xs:schema targetNamespace="urn:orders" elementFormDefault="qualified">
+      <xs:element name="GetOrder">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="orderId" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="GetOrderResponse" type="xs:string"/>
+    </xs:schema>
+  </types>
+  <message name="OrderRequest"><part name="parameters" element="o:GetOrder"/></message>
+  <message name="OrderResponse"><part name="parameters" element="o:GetOrderResponse"/></message>
+  <portType name="Orders">
+    <operation name="GetOrder">
+      <input message="o:OrderRequest"/>
+      <output message="o:OrderResponse"/>
+    </operation>
+  </portType>
+  <binding name="Soap11" type="o:Orders">
+    <s:binding transport="http://schemas.xmlsoap.org/soap/http" style="document"/>
+    <operation name="GetOrder">
+      <s:operation soapAction="urn:orders:GetOrder"/>
+      <input><s:body use="literal"/></input>
+      <output><s:body use="literal"/></output>
+    </operation>
+  </binding>
+  <binding name="Soap12" type="o:Orders">
+    <s12:binding transport="http://schemas.xmlsoap.org/soap/http" style="document"/>
+    <operation name="GetOrder">
+      <s12:operation soapAction="urn:orders:GetOrder"/>
+      <input><s12:body use="literal"/></input>
+      <output><s12:body use="literal"/></output>
+    </operation>
+  </binding>
+  <service name="Orders">
+    <port name="Orders11" binding="o:Soap11"><s:address location="https://api.example.test/soap/11"/></port>
+    <port name="Orders12" binding="o:Soap12"><s12:address location="https://api.example.test/soap/12"/></port>
+  </service>
+</definitions>

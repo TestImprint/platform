@@ -1,0 +1,94 @@
+.quality-workspace:not([data-section=incidents]) { color: var(--body); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.quality-workspace .qc-heading { color: var(--text) }
+.qc-panel .rounded-full.uppercase { flex-shrink: 0; white-space: nowrap; letter-spacing: .04em }
+.qc-panel { border-color: var(--workspace-border); min-width: 0 }
+.qc-panel :is(.text-slate-600,.text-slate-500) { color: var(--muted) }
+.qc-panel :is(input:not([type=checkbox]),select,textarea) {
+  width: 100%;
+  min-width: 0;
+  background: var(--workspace-input);
+  color: var(--text);
+  border: 1px solid var(--workspace-border);
+  padding: 8px 11px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.qc-panel label, .qc-panel .grid > *, .qc-panel .flex > div { min-width: 0 }
+.qc-panel :is(h2,.font-display.text-lg) { font-size: 17px; line-height: 1.4; font-weight: 625; letter-spacing: -.014em; color: var(--text) }
+.signal-view { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); gap: 18px; align-items: start }
+.signal-view .qc-panel:not(.signal-metrics) { padding: clamp(16px,1.7cqw,24px) }
+.signal-metrics { grid-column: 1/-1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); overflow: hidden }
+.signal-metrics > * { display: grid; gap: 4px; padding: 18px 22px; align-content: start }
+.signal-metrics > * + * { border-left: 1px solid var(--rule) }
+.signal-metrics a:hover { background: var(--workspace-hover) }
+.signal-metrics span { font-size: 13px; font-weight: 550 }
+.signal-metrics strong { font-size: 28px; font-weight: 625; line-height: 1.35; letter-spacing: -.015em }
+.signal-metrics small, .signal-view :is(small,time,p) { color: var(--muted); font-size: 12px }
+.signal-metrics a:last-child small { color: var(--accent) }
+.signal-view header, .signal-measure > div, .signal-row, .signal-failure, .review-info, .review-actions, .review-images figcaption, .review-images a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.signal-view header { margin-bottom: 16px; flex-wrap: wrap }
+.qc-panel a:not(.signal-metrics a) { font-size: 13px; color: var(--accent); font-weight: 550 }
+.qc-panel a:not(.signal-metrics a):hover { text-decoration: underline; text-underline-offset: 3px }
+.qc-panel a.signal-failure, .signal-row { padding-block: 14px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--body); text-decoration: none }
+.signal-failure:last-child, .signal-row:last-child { padding-bottom: 0 }
+.signal-failure > span { width: 7px; height: 7px; border-radius: 50%; background: var(--color-rose-400); flex-shrink: 0 }
+.signal-failure > div, .signal-row > div { flex: 1; min-width: 0 }
+.signal-failure strong { font-size: 14px; font-weight: 575 }
+.signal-failure p, .signal-row p { margin-top: 4px; font-weight: 400 }
+.signal-failure p::first-letter { text-transform: uppercase }
+.signal-failure :is(small,svg) { color: var(--muted) }
+.signal-failure:hover :is(strong,svg) { color: var(--accent) }
+.signal-measure { margin-top: 20px; font-size: 13px }
+.signal-track { background: var(--workspace-hover); border-radius: 4px; margin-top: 9px }
+.signal-track > span { height: 6px; border-radius: 4px }
+.signal-note { margin-top: 22px }
+.review-steps article { padding: 18px 20px }
+.review-steps article + article { border-top: 1px solid var(--workspace-border) }
+.review-info { justify-content: flex-start; flex-wrap: wrap; gap: 6px 12px }
+.review-info span { margin-left: auto; color: var(--color-amber-300); font-size: 13px; font-weight: 550 }
+.review-info code { font-size: 12px; color: var(--muted) }
+.review-images [role=group] { display: inline-flex; background: var(--workspace-input); gap: 2px; border-radius: 7px; padding: 3px; margin-block: 14px }
+.review-images button { font-weight: 550; border-radius: 5px; font-size: 12px; color: var(--muted); padding: 7px 12px }
+.review-images button:hover { color: var(--text) }
+.review-images [aria-pressed=true] { color: var(--accent); background: var(--workspace-accent-soft) }
+.review-pair { display: grid; gap: 14px }
+.review-pair[data-view=Both] { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.review-pair figure { overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 8px; background: var(--workspace-input) }
+.review-pair figcaption { padding: 10px 12px; font-size: 13px; font-weight: 550 }
+.review-pair a { font-size: 12px; gap: 5px }
+.review-pair svg { width: 14px; height: 14px }
+.review-pair img { width: 100%; object-fit: contain; height: auto }
+.review-actions { justify-content: flex-end; margin-top: 16px }
+.review-actions button, .quality-compare button {
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--workspace-accent-ink);
+}
+.review-actions button:first-child { background: none; border: 1px solid var(--workspace-border); color: var(--color-rose-400) }
+.review-actions button:enabled:hover, .quality-compare button:enabled:hover { filter: brightness(.9) }
+.qc-panel button:disabled { opacity: .5 }
+.quality-compare { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items: end; gap: 12px; margin-top: 20px }
+.quality-compare label { font-size: 13px; font-weight: 550 }
+.quality-compare input { display: block; margin-top: 6px; font-weight: 400 }
+@container quality (width < 850px) {
+  .signal-view { grid-template-columns: minmax(0,1fr); gap: 14px }
+  .signal-metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .signal-metrics > * { padding: 14px }
+  .signal-metrics > :nth-child(3) { border-left: 0 }
+  .signal-metrics > :nth-child(n+3) { border-top: 1px solid var(--rule) }
+  .signal-metrics strong { font-size: 24px }
+  .review-pair[data-view=Both], .quality-compare { grid-template-columns: minmax(0,1fr) }
+  .review-steps article, .qc-panel.p-6 { padding: 14px }
+  .review-images button { padding-inline: 8px }
+  .qc-panel :is(input:not([type=checkbox]),select,textarea) { font-size: 16px }
+  .qc-panel .grid.grid-cols-2 { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}

@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { PNG } from "pngjs";
+
+const directory = await mkdtemp(join(tmpdir(), "testimprint-mobile-cloud-"));
+const database = join(directory, "test.db");
+Object.assign(process.env, { DATABASE_URL: `file:${database}`, AUTH_SECRET: "mobile-cloud-test-auth-secret-at-least-32", ENVIRONMENT_SECRET_KEY: "mobile-cloud-test-encryption-secret-at-least-32", SCREENSHOT_DIR: join(directory, "screenshots"), MOBILE_APP_DIR: join(directory, "apps"), RUN_QUEUE_WORKER_DISABLED: "1", HEALTH_TICK_DISABLED: "1", NODE_ENV: "test" });
+await writeFile(database, "");
+const migration = spawnSync(process.execPath, [resolve("node_modules/prisma/build/index.js"), "migrate", "deploy"], { encoding: "utf8", env: process.env });
+assert.equal(migration.status, 0, migration.stderr || migration.stdout);
+const { prisma } = await import("../src/server/db.ts");
+const { app } = await import("../src/server/app.ts");
+const { createSessionToken } = await import("../src/server/auth.ts");
+const { freezeFlowDefinition, freezeRunEnvironment } = await import("../src/server/definitions.ts");
+const { freezeMobileTarget } = await import("../src/server/device-lab.ts");
+const { encryptSecret } = await import("../src/server/secret-crypto.ts");
+const { claimNextRun, recoverExpiredRunClaims, withRunClaimWrite } = await import("../src/server/run-queue.ts");
+const { getQualityVerdict } = await import("../src/server/quality-verdict.ts");
+const { verifyMobileProvider, getMobileConnection, uploadMobileCloudApp } = await import("../src/server/mobile-providers.ts");
+const png = PNG.sync.write(new PNG({ width: 8, height: 8, colorType: 6 }));
+let sessionCount = 0, deletes = 0, uploadCount = 0;
+const seenCaps = [];
+const fixture = createServer(async (request, response) => {
+  const chunks = []; for await (const chunk of request) chunks.push(chunk);
+  const raw = Buffer.concat(chunks), path = request.url.replace(/^\/wd\/hub/, "");
+  let body = {}; try { body = JSON.parse(raw.toString()); } catch {}
+  response.setHeader("Content-Type", "application/json");
+  if (path === "/app-automate/upload") { uploadCount++; assert.match(request.headers["content-type"], /multipart\/form-data/); assert(raw.includes(Buffer.from("fixture-apk"))); response.end(JSON.stringify({ app_url: "bs://fixture-app" })); return; }
+  if (path === "/session" && request.method === "POST") { sessionCount++; seenCaps.push(body.capabilities.alwaysMatch); response.end(JSON.stringify({ value: { sessionId: `session-${sessionCount}`, capabilities: { platformName: "Android", "appium:platformVersion": "14", "appium:deviceName": "Mock Pixel", browserName: "" } } })); return; }
+  if (/^\/session\/[^/]+$/.test(path) && request.method === "DELETE") { deletes++; response.end('{"value":null}'); return; }
+  let value = null;
+  if (path.endsWith("/element")) value = { "element-6066-11e4-a52e-4f735466cecf": "element-1" };
+  else if (path.endsWith("/displayed")) value = true;
+  else if (path.endsWith("/text")) value = "Welcome";
+  else if (path.endsWith("/screenshot")) value = png.toString("base64");
+  else if (path.endsWith("/window/rect")) value = { x: 0, y: 0, width: 8, height: 8 };
+  else if (path.endsWith("/source")) value = '<root><text value="Welcome" /></root>';
+  else if (path.endsWith("/se/log")) value = [{ message: "Mock device log" }];
+  else if (path.endsWith("/stop_recording_screen")) value = Buffer.from("mock-video-fixture").toString("base64");
+  response.end(JSON.stringify({ value }));
+});
+await new Promise((resolve) => fixture.listen(0, "127.0.0.1", resolve));
+const fixtureOrigin = `http://127.0.0.1:${fixture.address().port}`;
+const preload = join(directory, "mock-provider.mjs");
+await writeFile(preload, `const original = globalThis.fetch;globalThis.fetch=(url,init)=>{const source=new URL(url);if(!["hub-cloud.browserstack.com","api-cloud.browserstack.com"].includes(source.hostname))throw Error("External request blocked by test");return original(${JSON.stringify(fixtureOrigin)}+source.pathname+source.search,init)};`);
+try {
+  const user = await prisma.user.create({ data: { email: "owner@mobile-cloud.test", name: "Mobile owner", password: "unused", workspace: "Mobile" } });
+  const workspace = await prisma.workspace.create({ data: { ownerId: user.id, name: "Mobile", slug: "mobile-cloud" } });
+  await prisma.workspaceMember.create({ data: { workspaceId: workspace.id, userId: user.id, role: "owner" } });
+  const provider = await prisma.mobileProvider.create({ data: { workspaceId: workspace.id, name: "Mock BrowserStack", provider: "browserstack", config: JSON.stringify({ projectName: "Cloud mobile regression" }), encryptedCredentials: encryptSecret(JSON.stringify({ username: "mock-user", accessKey: "mock-secret" })), enabled: true } });
+  const cloud = await prisma.mobileDevice.create({ data: { workspaceId: workspace.id, providerId: provider.id, name: "Mock Pixel", platform: "android", platformVersion: "14", kind: "cloud", driver: "appium", capabilities: JSON.stringify({ web: true, native: true, browsers: ["Chrome"] }), status: "available", lastSeenAt: new Date(Date.now() - 600_000) } });
+  const appBytes = Buffer.from("PK\u0003\u0004fixture-apk"), storagePath = `${workspace.id}/fixture.apk`;
+  await mkdir(join(process.env.MOBILE_APP_DIR, workspace.id), { recursive: true });
+  await writeFile(join(process.env.MOBILE_APP_DIR, storagePath), appBytes);
+  const build = await prisma.mobileAppBuild.create({ data: { workspaceId: workspace.id, userId: user.id, name: "Fixture APK", platform: "android", fileName: "fixture.apk", storagePath, checksum: createHash("sha256").update(appBytes).digest("hex"), byteSize: appBytes.length, appPackage: "test.fixture" } });
+  const steps = [{ id: "assert-welcome", action: "mobile", selector: "", source: "mobile", tag_name: "", timestamp: 0, url: "", mobile: { command: "assert", selector: { using: "accessibility id", value: "welcome" }, assertion: { kind: "text", operator: "equals", expected: "Welcome" } } }];
+  const flow = await prisma.flow.create({ data: { workspaceId: workspace.id, userId: user.id, name: "Native welcome", source: "mobile", steps: JSON.stringify(steps), stepCount: 1 } });
+  async function dispatch() { return prisma.$transaction(async (tx) => tx.run.create({ data: { workspaceId: workspace.id, userId: user.id, flowId: flow.id, status: "pending", targetUrl: `native://${build.id}`, ...await freezeFlowDefinition(tx, workspace.id, flow.id, user.id), environmentSnapshot: await freezeRunEnvironment(tx, workspace.id), ...await freezeMobileTarget(tx, workspace.id, { deviceId: cloud.id, mode: "native", appBuildId: build.id }, user.id) } })); }
+  const first = await dispatch(), originalSnapshot = first.mobileTarget;
+  const second = await dispatch();
+  const claim = await claimNextRun(prisma, first.id);
+  assert(claim?.mobile, "cloud jobs must select the mobile worker");
+  assert.equal(await claimNextRun(prisma, second.id), null, "device lease must prevent another worker taking the same cloud target");
+  const child = spawn(process.execPath, ["--import", "tsx", "--import", preload, "src/lib/mobile/cloud-worker.ts", first.id], { env: { ...process.env, TESTIMPRINT_RUN_CLAIM_TOKEN: claim.token }, stdio: ["ignore", "pipe", "pipe"] });
+  let logs = ""; child.stdout.on("data", (value) => { logs += value; }); child.stderr.on("data", (value) => { logs += value; });
+  const exit = await new Promise((resolve) => child.once("exit", resolve));
+  assert.equal(exit, 0, logs);
+  const result = await prisma.run.findUniqueOrThrow({ where: { id: first.id }, include: { stepResults: true, artifacts: true } });
+  assert.equal(result.status, "passed", JSON.stringify({ logs, metrics: result.metrics, mobileResult: result.mobileResult }));
+  assert(result.qualityFinalizedAt); assert.equal(result.mobileTarget, originalSnapshot, "provider uploads must not rewrite captured build provenance");
+  assert.equal(result.deviceSessionToken, null); assert.equal(result.stepResults[0].status, "passed"); assert(result.stepResults[0].screenshotPath);
+  assert.equal((await getQualityVerdict(workspace.id, first.id)).status, "passed");
+  assert.equal((await prisma.deviceSession.findFirstOrThrow({ where: { runId: first.id } })).status, "released");
+  assert.equal((await prisma.mobileDevice.findUniqueOrThrow({ where: { id: cloud.id } })).leaseToken, null);
+  assert.equal(uploadCount, 1); assert.equal(sessionCount, 1); assert.equal(deletes, 1); assert.equal(seenCaps[0]["appium:app"], "bs://fixture-app"); assert.equal(seenCaps[0]["appium:automationName"], "UiAutomator2");
+  assert(result.artifacts.some((item) => item.category === "video")); assert(result.artifacts.some((item) => item.category === "device-log"));
+  const token = await createSessionToken(user.id, workspace.id);
+  for (const path of [`/api/runs/${first.id}/steps/0/image`, `/api/runs/${first.id}/artifacts/${result.artifacts[0].id}/download`]) assert.equal((await app.request(path, { headers: { Cookie: `session=${token}` } })).status, 200);
+  const publicRun = await (await app.request(`/api/runs/${first.id}`, { headers: { Cookie: `session=${token}` } })).text(); assert(!publicRun.includes("mock-secret")); assert(!publicRun.includes(claim.token));
+  const connection = await getMobileConnection(prisma, workspace.id, JSON.parse(first.mobileTarget)); assert.equal(connection.serverUrl, "https://hub-cloud.browserstack.com/wd/hub");
+  const capture = [];
+  const fake = async (url, init) => { capture.push({ url: String(url), init }); return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } }); };
+  assert((await verifyMobileProvider(provider, fake)).verified); assert.match(capture[0].url, /api-cloud\.browserstack\.com/);
+  await assert.rejects(() => verifyMobileProvider(provider, async () => new Response("bad-token", { status: 401 })), /HTTP 401/);
+  const sauce = { ...provider, provider: "saucelabs", config: JSON.stringify({ region: "eu-central-1" }) };
+  const uploaded = await uploadMobileCloudApp(sauce, { ...JSON.parse(first.mobileTarget), connectionConfig: { region: "eu-central-1" } }, join(process.env.MOBILE_APP_DIR, storagePath), async (url) => { assert.match(String(url), /api\.eu-central-1\.saucelabs\.com\/v1\/storage\/upload/); return new Response(JSON.stringify({ item: { id: "fixture-id" } }), { headers: { "Content-Type": "application/json" } }); });
+  assert.equal(uploaded.app.remoteRef, "storage:fixture-id");
+  // Retire the other queued happy-path attempt before independently checking
+  // recovery; none of these assertions may allocate a provider session.
+  await prisma.run.update({ where: { id: second.id }, data: { status: "error", qualityFinalizedAt: new Date() } });
+  const sessionsBeforeRecovery = sessionCount;
+  const drifted = await dispatch();
+  await prisma.mobileDevice.update({ where: { id: cloud.id }, data: { platformVersion: "15" } });
+  assert.equal(await claimNextRun(prisma, drifted.id), null);
+  const driftResult = await prisma.run.findUniqueOrThrow({ where: { id: drifted.id } });
+  assert.equal(driftResult.status, "error"); assert(driftResult.qualityFinalizedAt); assert.equal(driftResult.workerClaimToken, null); assert.equal(driftResult.deviceSessionToken, null); assert.equal(driftResult.dispatchAttempts, 0);
+  assert.match(JSON.parse(driftResult.metrics).executionError, /configuration changed/);
+  assert.equal(await prisma.deviceSession.count({ where: { runId: drifted.id } }), 0);
+  assert.equal((await prisma.mobileDevice.findUniqueOrThrow({ where: { id: cloud.id } })).leaseToken, null);
+  await prisma.mobileDevice.update({ where: { id: cloud.id }, data: { platformVersion: "14" } });
+
+  const disabled = await dispatch();
+  const runnableProvider = await prisma.mobileProvider.create({ data: { workspaceId: workspace.id, name: "Independent mock provider", provider: "browserstack", config: "{}", encryptedCredentials: provider.encryptedCredentials, enabled: true } });
+  const runnableDevice = await prisma.mobileDevice.create({ data: { workspaceId: workspace.id, providerId: runnableProvider.id, name: "Second mock cloud", platform: "android", platformVersion: "14", kind: "cloud", driver: "appium", capabilities: cloud.capabilities, status: "available", lastSeenAt: new Date() } });
+  const runnable = await prisma.$transaction(async (tx) => tx.run.create({ data: { workspaceId: workspace.id, userId: user.id, flowId: flow.id, status: "pending", targetUrl: `native://${build.id}`, ...await freezeFlowDefinition(tx, workspace.id, flow.id, user.id), environmentSnapshot: await freezeRunEnvironment(tx, workspace.id), ...await freezeMobileTarget(tx, workspace.id, { deviceId: runnableDevice.id, mode: "native", appBuildId: build.id }, user.id) } }));
+  await prisma.mobileProvider.update({ where: { id: provider.id }, data: { enabled: false } });
+  const next = await claimNextRun(prisma);
+  const disabledResult = await prisma.run.findUniqueOrThrow({ where: { id: disabled.id } });
+  assert.equal(disabledResult.status, "error"); assert(disabledResult.qualityFinalizedAt); assert.equal(disabledResult.workerClaimToken, null); assert.equal(disabledResult.deviceSessionToken, null);
+  assert.equal(await prisma.deviceSession.count({ where: { runId: disabled.id } }), 0);
+  await prisma.mobileProvider.update({ where: { id: provider.id }, data: { enabled: true } });
+  assert.equal(next?.runId, runnable.id, "an invalid oldest mobile target must not starve the next runnable job");
+  const claimed = await prisma.run.findUniqueOrThrow({ where: { id: runnable.id } }); assert(claimed.deviceSessionToken);
+  await prisma.run.update({ where: { id: runnable.id }, data: { status: "running", workerLeaseExpiresAt: new Date(Date.now() - 1) } });
+  assert.equal(await recoverExpiredRunClaims(prisma), 1);
+  const recovered = await prisma.run.findUniqueOrThrow({ where: { id: runnable.id } });
+  assert.equal(recovered.status, "error"); assert(recovered.qualityFinalizedAt); assert.equal(recovered.workerClaimToken, null); assert.equal(recovered.deviceSessionToken, null); assert.equal(recovered.dispatchAttempts, 1);
+  const abandoned = await prisma.mobileDevice.findUniqueOrThrow({ where: { id: runnableDevice.id } });
+  assert.equal(abandoned.enabled, false); assert.equal(abandoned.status, "offline"); assert.equal(abandoned.leaseToken, null);
+  const ended = await prisma.deviceSession.findUniqueOrThrow({ where: { token: claimed.deviceSessionToken } }); assert.equal(ended.status, "expired");
+  await assert.rejects(withRunClaimWrite(runnable.id, next.token, (tx) => tx.run.update({ where: { id: runnable.id }, data: { status: "passed" } })), /lease was lost/);
+  assert.equal(await claimNextRun(prisma, runnable.id), null, "a lost physical-device session must never replay actions");
+  assert.equal(sessionCount, sessionsBeforeRecovery, "claim/recovery checks must not contact any device provider");
+  console.log("Mobile cloud integration passed: frozen native build upload, real queued worker, exclusive device lease, W3C session/assertion/cleanup, persisted screenshots/video/logs, downloads, canonical quality, and provider credential isolation. All provider traffic mocked.");
+} finally { await new Promise((resolve) => fixture.close(resolve)); await prisma.$disconnect(); await rm(directory, { recursive: true, force: true }); }

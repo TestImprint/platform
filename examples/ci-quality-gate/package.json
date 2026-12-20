@@ -1,0 +1,19 @@
+{
+  "name": "testimprint-example-ci-gate",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example: gate a CI build on a TestImprint suite run.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "tsx gate.ts"
+  },
+  "dependencies": {
+    "@testimprint/sdk": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4.21.0",
+    "typescript": "^5"
+  }
+}

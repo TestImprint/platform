@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+
+// This test always creates its own database; it never consumes DATABASE_URL.
+const directory = await mkdtemp(path.join(tmpdir(), "testimprint-queue-"));
+const database = path.join(directory, "queue.db");
+process.env.DATABASE_URL = `file:${database}`;
+process.env.RUN_WORKER_CONCURRENCY = "2";
+process.env.REDIS_URL = "";
+process.env.NODE_ENV = "test";
+await writeFile(database, "");
+const migrate = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env: process.env, encoding: "utf8" });
+assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
+const { PrismaClient } = await import("@prisma/client");
+const db = new PrismaClient();
+const queue = await import("../src/server/run-queue.ts");
+const { prisma: globalDb } = await import("../src/server/db.ts");
+try {
+  const user = await db.user.create({ data: { email: "queue@test.invalid", password: "unused", workspace: "queue" } });
+  const workspace = await db.workspace.create({ data: { name: "Queue", slug: "queue-test", ownerId: user.id } });
+  const flow = await db.flow.create({ data: { name: "Queue", steps: "[]", userId: user.id, workspaceId: workspace.id } });
+  const data = { flowId: flow.id, userId: user.id, workspaceId: workspace.id, targetUrl: "about:blank" };
+  const runs = await Promise.all(Array.from({ length: 5 }, () => db.run.create({ data })));
+  const claims = (await Promise.all(Array.from({ length: 8 }, () => queue.claimNextRun(db)))).filter(Boolean);
+  assert.equal(claims.length, 2, "atomic claims must enforce shared concurrency without Redis");
+  assert.equal(new Set(claims.map((claim) => claim.runId)).size, 2, "a run can only have one owner");
+  assert.equal(await queue.beginClaimedRun(claims[0].runId, "wrong-token"), false);
+  assert.equal(await queue.beginClaimedRun(claims[0].runId, claims[0].token), true);
+  assert.equal(await queue.refreshRunLease(claims[0].runId, claims[0].token), true);
+  await db.stepResult.create({ data: { runId: claims[0].runId, stepIndex: 0, stepId: "partial", action: "navigate", selector: "", status: "passed" } });
+
+  // A killed owner cannot acknowledge; the next process recovers its lease.
+  const crashed = claims[0];
+  await db.run.update({ where: { id: crashed.runId }, data: { workerLeaseExpiresAt: new Date(0) } });
+  const { prometheusMetrics, readiness } = await import("../src/server/observability.ts");
+  const metrics = await prometheusMetrics();
+  assert.match(metrics, /testimprint_queue_pending 3\n/);
+  assert.match(metrics, /testimprint_worker_active_leases 1\n/);
+  assert.match(metrics, /testimprint_worker_expired_leases 1\n/);
+  assert(!metrics.includes(workspace.id));
+  assert.equal(await queue.recoverExpiredRunClaims(db), 1);
+  assert.equal((await readiness()).checks.queue.expired, 0);
+  assert.equal(await db.stepResult.count({ where: { runId: crashed.runId } }), 0, "replay must remove partial results");
+  assert.equal(await queue.refreshRunLease(crashed.runId, crashed.token), false, "stale owner is fenced after recovery");
+  let staleCallbackCalled = false;
+  await assert.rejects(queue.withRunClaimWrite(crashed.runId, crashed.token, async (tx) => {
+    staleCallbackCalled = true;
+    await tx.stepResult.create({ data: { runId: crashed.runId, stepIndex: 0, stepId: "stale", action: "navigate", selector: "", status: "passed" } });
+  }, db), /worker lease was lost/);
+  assert.equal(staleCallbackCalled, false, "lost ownership must prevent intermediate persistence");
+  const reclaimed = await queue.claimNextRun(db, crashed.runId);
+  assert(reclaimed);
+  assert.notEqual(reclaimed.token, crashed.token);
+  assert.equal(reclaimed.dispatchAttempts, 2);
+  await queue.withRunClaimWrite(reclaimed.runId, reclaimed.token, async (tx) => {
+    await tx.stepResult.create({ data: { runId: reclaimed.runId, stepIndex: 0, stepId: "fresh", action: "navigate", selector: "", status: "passed" } });
+  }, db);
+  assert.equal(await db.stepResult.count({ where: { runId: reclaimed.runId } }), 1);
+  await db.run.update({ where: { id: reclaimed.runId }, data: { status: "passed", workerLeaseExpiresAt: new Date(0) } });
+  const finalizedNotifications = [];
+  const notify = async (runId) => { finalizedNotifications.push(runId); };
+  assert.equal(await queue.recoverExpiredRunClaims(db, new Date(), notify), 1);
+  const interruptedFinalization = await db.run.findUniqueOrThrow({ where: { id: reclaimed.runId } });
+  assert.equal(interruptedFinalization.status, "error", "quality-finalization crash must fail closed");
+  assert(interruptedFinalization.qualityFinalizedAt);
+  assert.equal(interruptedFinalization.workerClaimToken, null);
+  assert(interruptedFinalization.failureClusterId, "interrupted runs must appear in Failures");
+  const { attachFailure } = await import("../src/server/failure-clusters.ts");
+  await db.$transaction((tx) => attachFailure(tx, reclaimed.runId));
+  const cluster = await db.failureCluster.findUniqueOrThrow({ where: { id: interruptedFinalization.failureClusterId } });
+  assert.equal(cluster.category, "execution");
+  assert.equal(cluster.occurrences, 1);
+  assert.match(cluster.title, /processing interrupted.*Queue/);
+
+  const exhaustedId = claims[1].runId;
+  await db.run.update({ where: { id: exhaustedId }, data: { dispatchAttempts: queue.MAX_DISPATCH_ATTEMPTS, workerLeaseExpiresAt: new Date(0) } });
+  assert.equal(await queue.recoverExpiredRunClaims(db, new Date(), notify), 1);
+  assert.equal((await db.run.findUniqueOrThrow({ where: { id: exhaustedId } })).status, "error");
+  assert.deepEqual(new Set(finalizedNotifications), new Set([reclaimed.runId, exhaustedId]), "recovery must notify completed quality checks");
+  assert.equal(await queue.recoverExpiredRunClaims(db, new Date(), notify), 0);
+  const exhausted = await db.run.findUniqueOrThrow({ where: { id: exhaustedId } });
+  assert(exhausted.failureClusterId && exhausted.failureClusterId !== interruptedFinalization.failureClusterId);
+  assert.equal(finalizedNotifications.length, 2, "a recovered terminal run is acknowledged once");
+
+  // Persist an orphan claim in another process, then recover after its death.
+  const orphanId = runs.find((run) => !claims.some((claim) => claim.runId === run.id)).id;
+  const childSource = `import { PrismaClient } from '@prisma/client'; import { claimNextRun } from './src/server/run-queue.ts'; const db = new PrismaClient(); const claim = await claimNextRun(db, ${JSON.stringify(orphanId)}); console.log(JSON.stringify(claim)); setInterval(() => {}, 1000);`;
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childSource], { env: process.env, stdio: ["ignore", "pipe", "inherit"] });
+  const orphan = await new Promise((resolve, reject) => {
+    let output = "";
+    const timeout = setTimeout(() => reject(new Error("claiming child timed out")), 15_000);
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("\n")) { clearTimeout(timeout); resolve(JSON.parse(output.trim())); }
+    });
+    child.once("error", reject);
+  });
+  assert(orphan);
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGKILL");
+  await exited;
+  await db.run.update({ where: { id: orphanId }, data: { workerLeaseExpiresAt: new Date(0) } });
+  assert.equal(await queue.recoverExpiredRunClaims(db), 1);
+  const afterRestart = await queue.claimNextRun(db, orphanId);
+  assert(afterRestart);
+  assert.notEqual(afterRestart.token, orphan.token);
+  assert.equal(afterRestart.dispatchAttempts, 2);
+  console.log("Durable queue checks passed: global concurrency, fencing, partial replay cleanup, crash/restart recovery, bounded dispatches, failed-closed finalization.");
+} finally {
+  await Promise.allSettled([db.$disconnect(), globalDb.$disconnect()]);
+  await rm(directory, { recursive: true, force: true });
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@testimprint/cli",
+  "version": "0.2.0",
+  "description": "TestImprint command-line interface - manage flows, suites, runs, environments, and import test results from CI.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "testimprint": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "testimprint",
+    "cli",
+    "qa",
+    "testing",
+    "playwright"
+  ],
+  "dependencies": {
+    "commander": "^12.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsup": "^8.0.2",
+    "typescript": "^5"
+  },
+  "private": true
+}

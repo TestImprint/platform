@@ -1,0 +1,250 @@
+.schedule-workspace {
+  container: schedules / inline-size;
+  --accent: var(--workspace-accent);
+  --text: var(--workspace-text);
+  --muted: var(--workspace-muted);
+  --body: color-mix(in srgb, var(--text) 72%, var(--muted));
+  --rule: color-mix(in srgb, var(--workspace-border) 78%, transparent);
+  --panel: var(--workspace-panel);
+  --green: var(--color-emerald-400);
+  --amber: var(--color-amber-300);
+  max-width: 1536px;
+  margin-inline: auto;
+  padding-bottom: 32px;
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-workspace :is(button, select):enabled { cursor: pointer }
+.schedule-workspace :disabled { opacity: .5; cursor: not-allowed }
+.schedule-workspace svg { flex-shrink: 0 }
+.schedule-workspace :is(button, a, select, input):focus-visible, .sc-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sc-header, .sc-history, .sc-button, .sc-upcoming, .sc-filters button, .sc-tools, .sc-search,
+.sc-sort, .sc-main, .sc-top, .sc-top span, .sc-main a, .sc-actions, .sc-detail-title, .sc-tool,
+.sc-details dd, .sc-details footer, .sc-details a, .sc-zone, .sc-alert, .sc-notice, .sc-empty a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc-header { margin-bottom: 20px }
+.sc-header h1 { margin-right: auto; font-size: 30px; line-height: 1.2; font-weight: 650; letter-spacing: -.03em }
+.sc-history { color: var(--body); font-size: 13px; font-weight: 600; margin-right: 10px }
+.sc-history:hover, .sc-main a:hover { color: var(--accent) }
+.sc-button, .sc-field, .sc-search {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 7px;
+  background: var(--workspace-input);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--body);
+}
+.sc-button { background: var(--panel); justify-content: center; white-space: nowrap; gap: 7px }
+.sc-button:enabled:hover, .sc-field:enabled:hover { background: var(--workspace-hover); color: var(--text) }
+.sc-button.sc-primary { background: var(--accent); color: var(--workspace-accent-ink); border-color: transparent; font-weight: 650 }
+.sc-button.sc-primary:enabled:hover { background: color-mix(in srgb, var(--accent) 90%, var(--workspace-canvas)) }
+.sc-refresh { width: 36px; padding: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  .sc-refresh:disabled svg { animation: spin .8s linear infinite }
+}
+
+.sc-overview, .sc-list, .sc-layout > aside {
+  background: var(--panel);
+  border: 1px solid var(--workspace-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.sc-overview, .sc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(350px, 1fr);
+  gap: 18px;
+}
+.sc-overview { margin-bottom: 18px }
+.sc-filters { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) }
+.sc-filters button {
+  position: relative;
+  padding: 17px clamp(16px, 2cqw, 32px);
+  font-weight: 550;
+  gap: 9px;
+  color: var(--body);
+}
+.sc-filters button + button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 30px;
+  border-left: 1px solid var(--workspace-border);
+}
+.sc-filters svg { width: 18px; height: 18px }
+.sc-filters button:nth-child(2) svg, .sc-active { color: var(--green) }
+.sc-filters button:nth-child(3) svg, .sc-paused { color: var(--amber) }
+.sc-filters strong { margin-left: auto; color: var(--text); font-size: 23px; font-weight: 600; line-height: 1.25 }
+.sc-filters button:hover { background: var(--workspace-hover) }
+.sc-filters button[aria-pressed=true] {
+  background: var(--workspace-accent-soft);
+  color: var(--accent);
+  box-shadow: 0 -2px inset var(--accent);
+}
+.sc-filters button[aria-pressed=true] strong { color: inherit }
+.sc-filters button:focus-visible { outline-offset: -3px }
+.sc-upcoming {
+  min-width: 0;
+  padding: 12px 20px;
+  border-left: 1px solid var(--workspace-border);
+  gap: 12px;
+}
+.sc-upcoming > svg { color: var(--muted); width: 24px; height: 24px }
+.sc-upcoming div { min-width: 0 }
+.sc-upcoming span { display: flex; gap: 10px; color: var(--muted); font-size: 12px }
+.sc-upcoming time { color: var(--green) }
+.sc-upcoming strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600 }
+
+.sc-layout { align-items: start }
+.sc-layout:is([data-empty=true], [data-inline=true]) { grid-template-columns: minmax(0, 1fr) }
+.sc-tools { justify-content: space-between; padding: 16px 18px; gap: 14px }
+.sc-search { flex: 1; min-width: 0; max-width: 380px; color: var(--muted); padding-inline: 10px; font-weight: 400 }
+.sc-search input { min-width: 0; width: 100%; color: var(--text) }
+.sc-search input::placeholder { color: var(--muted) }
+.sc-search input:focus-visible { outline: none }
+.sc-sort { gap: 3px; color: var(--muted); font-size: 13px }
+.sc-sort select { color: var(--body); font-weight: 550; background: var(--panel); min-height: 34px }
+.sc-list li { border-top: 1px solid var(--rule) }
+.sc-row { position: relative; padding: 18px 20px 19px }
+.sc-row:hover { background: var(--workspace-hover) }
+.sc-top { color: var(--muted); gap: 18px; font-size: 12px; font-weight: 500; margin-bottom: 10px }
+.sc-top span { gap: 6px }
+.sc-top span:first-child { font-weight: 600 }
+.sc-top span:first-child::before { content: ""; background: currentColor; width: 7px; height: 7px; border-radius: 50% }
+.sc-top svg { width: 14px; height: 14px }
+.sc-top time { margin-left: auto }
+.sc-main { justify-content: space-between; gap: 14px; overflow-wrap: anywhere }
+.sc-main h3 button {
+  text-align: left;
+  font-size: 16px;
+  letter-spacing: -.017em;
+  line-height: 1.35;
+  font-weight: 620;
+}
+.sc-main h3 button::after { content: ""; position: absolute; inset: 0 }
+.sc-main h3 button svg { display: none }
+.sc-main a { position: relative; width: fit-content; color: var(--muted); font-size: 13px; gap: 7px; margin-top: 5px }
+.sc-main a svg { width: 14px; height: 14px }
+.sc-actions { position: relative; gap: 3px; flex-shrink: 0 }
+.sc-button.sc-toggle { min-height: 32px; margin-right: 5px; padding: 5px 10px; font-size: 12px; gap: 5px }
+.sc-toggle svg { width: 14px; height: 14px }
+.sc-button.sc-toggle:enabled:hover { border-color: var(--accent); color: var(--accent) }
+.sc-tool { justify-content: center; width: 32px; height: 32px; border-radius: 6px; color: var(--muted) }
+.sc-tool:enabled:hover { color: var(--accent); background: var(--workspace-accent-soft) }
+.sc-delete:enabled:hover { color: var(--color-rose-400); background: color-mix(in srgb, currentColor 10%, transparent) }
+.sc-zone {
+  color: var(--muted);
+  font-size: 12px;
+  gap: 6px;
+  padding-right: 17px;
+  margin-right: 9px;
+  border-right: 1px solid var(--workspace-border);
+  overflow-wrap: anywhere;
+}
+.sc-zone svg { width: 14px; height: 14px }
+.sc-list li[data-current=true] .sc-row { background: var(--workspace-accent-soft); box-shadow: inset 3px 0 var(--accent) }
+.sc-layout > aside { position: sticky; top: calc(var(--app-header-height) + 16px) }
+
+.sc-details { overflow-wrap: anywhere; font-size: 13px }
+.sc-detail-head, .sc-config { padding: 20px 22px }
+.sc-detail-title { gap: 11px }
+.sc-calendar { display: grid; place-items: center; border-radius: 8px; width: 34px; height: 34px; flex-shrink: 0; background: var(--workspace-accent-soft); color: var(--accent) }
+.sc-calendar svg { width: 19px; height: 19px }
+.sc-detail-title h2 { font-size: 19px; letter-spacing: -.02em; line-height: 1.3; font-weight: 600 }
+.sc-timing { display: grid; gap: 18px; margin-top: 22px; color: var(--muted) }
+.sc-timing > div { position: relative; display: grid; align-items: center; grid-template-columns: 20px 1fr auto; gap: 10px }
+.sc-timing > div + div::before { content: ""; height: 13px; border-left: 1px dashed var(--workspace-border); position: absolute; left: 10px; top: -16px }
+.sc-timing svg { justify-self: center }
+.sc-timing span, .sc-config dt { color: var(--muted) }
+.sc-timing strong, .sc-config dd { text-align: right; font-weight: 550 }
+.sc-timing div:not(:last-child) strong { color: var(--text) }
+.sc-resume-note { color: var(--muted); font-size: 12px; margin: 6px 0 0 30px }
+.sc-config, .sc-details footer { border-top: 1px solid var(--rule) }
+.sc-config h3 { font-size: 14px; font-weight: 600; margin-bottom: 14px }
+.sc-config dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 11px 18px }
+.sc-config dd { justify-content: flex-end; gap: 6px; color: var(--body) }
+.sc-config dd svg { color: var(--muted); width: 15px; height: 15px }
+.sc-details footer { justify-content: space-between; padding: 15px 22px; flex-wrap: wrap }
+.sc-details a, .sc-empty a, .sc-alert button { color: var(--accent); font-weight: 550; gap: 6px }
+.sc-details a:hover, .sc-empty a:hover, .sc-alert button:hover { text-decoration: underline; text-underline-offset: 3px }
+
+.sc-empty { display: grid; justify-items: center; text-align: center; color: var(--muted); gap: 10px; padding: 60px 16px }
+.sc-empty > svg { width: 32px; height: 32px; color: var(--accent) }
+.sc-empty h2 { color: var(--text); font-size: 20px; font-weight: 600; letter-spacing: -.02em }
+.sc-alert { margin-bottom: 14px; justify-content: space-between; color: var(--color-rose-300); overflow-wrap: anywhere }
+.sc-alert button { flex-shrink: 0 }
+.sc-notice {
+  position: fixed;
+  z-index: 50;
+  right: 18px;
+  bottom: 20px;
+  padding: 12px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--workspace-border);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 15%);
+}
+.sc-notice svg { color: var(--green) }
+.sc-editor.sc-confirm { width: min(432px, calc(100vw - 24px)) }
+.sc-confirm-body { padding: var(--inset); overflow-wrap: anywhere }
+.sc-confirm-body p { margin-top: 10px; font-size: 14px; line-height: 1.55 }
+.sc-button.sc-danger { color: var(--color-rose-300); border-color: currentColor }
+.sc-button.sc-danger:enabled:hover { color: var(--color-rose-300); background: color-mix(in srgb, currentColor 10%, transparent) }
+
+@container schedules (width < 900px) {
+  .sc-overview { grid-template-columns: minmax(0, 1.7fr) minmax(230px, 1fr); gap: 0 }
+  .sc-main h3 button svg { display: inline; vertical-align: middle; margin-left: 6px; color: var(--muted) }
+  .sc-list li[data-current=true] .sc-main h3 button svg { transform: rotate(90deg) }
+  .sc-detail-title { display: none }
+  .sc-timing { margin-top: 0 }
+  .sc-details { background: var(--workspace-input) }
+  .sc-filters button { padding: 14px; gap: 6px }
+  .sc-upcoming { padding: 10px 14px }
+}
+@container schedules (width < 690px) {
+  .sc-header { flex-wrap: wrap; margin-bottom: 14px }
+  .sc-header h1 { flex-basis: calc(100% - 195px) }
+  .sc-history, .sc-zone { order: 1; margin: 4px 0 0 }
+  .sc-history { margin-left: auto }
+  .sc-zone { border-right: none; padding: 0 }
+  .sc-overview { grid-template-columns: 1fr; margin-bottom: 14px }
+  .sc-upcoming { border-top: 1px solid var(--rule); border-left: none; gap: 8px }
+  .sc-upcoming > svg { width: 18px; height: 18px }
+  .sc-upcoming div { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; width: 100%; font-size: 12px }
+  .sc-filters strong { font-size: 19px }
+  .sc-main { flex-direction: column; align-items: stretch }
+  .sc-actions { gap: 6px }
+  .sc-actions .sc-tool { width: 36px; height: 36px }
+  .sc-button.sc-toggle { min-height: 36px; margin-right: auto }
+}
+@container schedules (width < 520px) {
+  .sc-header h1 { font-size: 26px }
+  .sc-sort svg, .sc-filters svg { display: none }
+  .sc-filters button { justify-content: center; gap: 8px; padding: 15px 4px; font-size: 13px }
+  .sc-filters strong { margin-left: 0; font-size: 17px }
+  .sc-top { gap: 10px; flex-wrap: wrap }
+  .sc-tools { padding: 12px; gap: 6px }
+  .sc-search { padding-inline: 8px; gap: 5px }
+  .sc-search input { font-size: 16px }
+  .sc-search input::placeholder { font-size: 12px }
+  .sc-row, .sc-detail-head, .sc-config, .sc-details footer { padding: 16px 14px }
+  .sc-main h3 button { font-size: 15px }
+}
+@container schedules (width < 345px) {
+  .sc-header h1 { font-size: 23px }
+  .sc-header .sc-primary { padding-inline: 8px; gap: 4px; font-size: 12px }
+  .sc-filters button { font-size: 12px; gap: 4px }
+  .sc-top { font-size: 11px }
+  .sc-tools { flex-wrap: wrap; padding-bottom: 5px }
+  .sc-search { flex-basis: 100% }
+  .sc-sort { margin-left: auto }
+  .sc-details footer { font-size: 12px }
+}

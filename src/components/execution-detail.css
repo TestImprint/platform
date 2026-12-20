@@ -1,0 +1,131 @@
+/* Shared execution context for the test definition and a single run. */
+.execution-detail {
+  container: execution-detail / inline-size;
+  --ed-rule: var(--workspace-border);
+  --ed-pane: var(--workspace-panel);
+  --ed-fg: var(--workspace-text);
+  --ed-sub: var(--workspace-muted);
+  --ed-link: var(--workspace-accent);
+  --ed-bg: var(--workspace-accent-soft);
+  --ed-gap: clamp(14px,1.55cqw,22px);
+  max-width: 1536px;
+  margin: 0 auto;
+  padding-bottom: 32px;
+  min-width: 0;
+  color: var(--ed-fg);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.execution-detail :is(button, select):enabled { cursor: pointer }
+.execution-detail :is(button,a,select,input):focus-visible { outline: 2px solid var(--ed-link); outline-offset: -2px }
+.ed-back, .ed-head, .ed-actions, .ed-actions > :is(button,a), .ed-meta, .ed-performance > div, .ed-toolbar,
+.ed-tabs, .ed-edit, .ed-side header, .ed-side header a, .ed-location, .execution-detail .rh-status,
+.ed-breadcrumb, .ed-run-meta, .ed-run-meta > span { display: flex; align-items: center; gap: 8px }
+.ed-head, .ed-actions, .ed-meta, .ed-breadcrumb, .ed-run-meta, .ed-edit, .ed-toolbar { flex-wrap: wrap }
+.ed-back { display: inline-flex; font-size: 13px; font-weight: 550; color: var(--ed-link) }
+.ed-back:hover, .ed-side header a:hover, .ed-run-target a:hover { text-decoration: underline; text-underline-offset: 3px }
+.ed-head { margin-top: 13px; justify-content: space-between; gap: 16px }
+.ed-title { min-width: 0; flex: 1 1 380px }
+.ed-title h1, .ed-title input { font-size: 30px; font-weight: 650; line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere }
+.ed-title button:enabled:hover h1 { color: var(--ed-link) }
+.ed-meta, .ed-breadcrumb, .ed-run-target { color: var(--ed-sub); font-size: 12px }
+.ed-meta { margin-top: 8px }
+.ed-actions { max-width: 100% }
+.ed-actions > :is(button,a), .ed-edit button {
+  justify-content: center;
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ed-fg);
+  border: 1px solid var(--ed-rule);
+  background: var(--ed-pane);
+}
+.ed-actions > :is(button,a):hover, .ed-edit button:enabled:hover { background: var(--workspace-hover) }
+.ed-actions > button.ed-primary, .ed-edit .bg-cyan-500 { color: var(--workspace-accent-ink) !important; background: var(--ed-link); font-weight: 650; border-color: transparent }
+.ed-actions > button.ed-primary:enabled:hover, .ed-edit .bg-cyan-500:enabled:hover { background: color-mix(in srgb, var(--ed-link) 86%, var(--ed-fg)) }
+.ed-actions > button:disabled { opacity: .48; cursor: not-allowed }
+.ed-panel, .ed-performance, .ed-verdict { background: var(--ed-pane); border: 1px solid var(--ed-rule); border-radius: 12px; min-width: 0 }
+.ed-panel { overflow: hidden }
+.ed-performance { display: grid; grid-template-columns: 1.15fr 1.3fr 1fr 1fr; margin: 20px 0 18px }
+.ed-performance > div { flex-wrap: wrap; padding: 14px var(--ed-gap); gap: 4px 10px; align-content: start; font-size: 12px; color: var(--ed-sub) }
+.ed-performance > div + div { border-left: 1px solid var(--ed-rule) }
+.ed-performance > div > span { width: 100%; font-weight: 550 }
+.ed-performance strong { font-size: 20px; color: var(--ed-fg); font-weight: 600; letter-spacing: -.02em }
+.ed-performance small { font-size: 12px }
+.ed-results { display: flex; align-items: center; gap: 3px; height: 30px }
+.ed-results a { display: flex; align-items: center; height: 30px }
+.ed-results a > span { border-radius: 3px; display: block; width: clamp(8px,1cqw,14px); height: 17px; background: var(--ed-tone) }
+.ed-results a:hover span { height: 23px }
+.ed-results strong { font-size: 14px }
+.execution-detail [data-status] { --ed-tone: var(--ed-sub) }
+.execution-detail [data-status=passed] { --ed-tone: var(--color-emerald-400) }
+.execution-detail :is([data-status=failed],[data-status=error]) { --ed-tone: var(--color-rose-400) }
+.execution-detail :is([data-status=running],[data-status=preparing]) { --ed-tone: var(--ed-link) }
+.ed-layout, .ed-side { display: grid; gap: 18px; align-items: start; grid-template-columns: minmax(0,1fr) }
+.ed-toolbar, .ed-side header { justify-content: space-between; padding: 0 var(--ed-gap); border-bottom: 1px solid var(--ed-rule); gap: 4px 12px; min-height: 54px }
+.ed-tabs { max-width: 100%; overflow-x: auto; gap: 18px }
+.ed-tabs button { padding: 16px 0; font-size: 13px; line-height: 21px; color: var(--ed-sub); font-weight: 550; white-space: nowrap }
+.ed-tabs button:hover { color: var(--ed-fg) }
+.ed-tabs button[aria-pressed=true] { color: var(--ed-link); box-shadow: inset 0 -2px var(--ed-link) }
+.ed-edit { padding: 9px 0 }
+.ed-edit button { font-size: 12px; padding: 4px 10px; min-height: 30px }
+.ed-edit > span, .ed-steps .text-slate-500 { color: var(--ed-sub) }
+.ed-steps li { padding: 14px var(--ed-gap) }
+.ed-steps li + li, .ed-side li + li { border-top: 1px solid color-mix(in srgb, var(--ed-rule) 70%, transparent) }
+.ed-steps li:hover,.ed-recent:hover { background: var(--workspace-hover) }
+.ed-steps .tracking-widest { font-size: 12px; font-weight: 600; letter-spacing: normal; text-transform: capitalize }
+.ed-steps code { font-size: 13px }
+.ed-side header h2 { font-weight: 650 }
+.ed-side header a { font-size: 12px; font-weight: 550; color: var(--ed-link); gap: 4px }
+.ed-side ul { list-style: none; margin: 0; padding: 0 }
+.ed-recent, .ed-location { padding: 13px var(--ed-gap); color: var(--ed-sub); font-size: 12px }
+.ed-recent { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 7px 14px }
+.execution-detail .rh-status { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ed-tone); gap: 6px }
+.ed-target { grid-column: 1/-1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.ed-location { justify-content: space-between; overflow-wrap: anywhere; color: var(--ed-fg); font-size: 13px }
+.ed-location span[data-status] { color: var(--ed-tone); flex-shrink: 0; font-size: 12px }
+/* Leave room for the recorded viewport and inspector tools on wide displays. */
+.ed-run { max-width: 2080px }
+.ed-breadcrumb { gap: 14px }
+.ed-run-meta { color: var(--ed-sub); font-size: 13px; gap: 9px 17px; margin: 15px 0 8px }
+.ed-run-meta span { overflow-wrap: anywhere; gap: 6px }
+.ed-run-meta svg { flex-shrink: 0 }
+.ed-run-target { overflow-wrap: anywhere; font-size: 13px }
+.ed-run-target a { color: var(--ed-fg) }
+.ed-verdict { position: sticky; top: var(--app-header-height,0px); z-index: 20; margin-top: 16px; padding: 13px var(--ed-gap); border-left: 3px solid var(--ed-tone, var(--ed-sub)) }
+.ed-run .ed-verdict [role=status] > span { background: var(--ed-tone, var(--ed-sub)) }
+.ed-verdict summary { color: var(--ed-sub) }
+.ed-run > details, .ed-run > section > article { background: var(--ed-pane); border-color: var(--ed-rule); border-radius: 12px }
+.ed-run > section > article > div:first-child { background: transparent; border-color: var(--ed-rule) }
+.ed-run [aria-label="Snapshot Explorer"] { background: var(--ed-pane); border-color: var(--ed-rule); border-radius: 12px; box-shadow: none; margin-top: 16px }
+.ed-run [aria-label="Snapshot Explorer"] > header { background: transparent; border-color: var(--ed-rule); padding-block: 13px }
+.ed-run [aria-label="Snapshot Explorer"] > header + div { border-color: var(--ed-rule); padding-block: 0 }
+.ed-run [aria-label="Execution inspector views"] { max-width: 100%; background: transparent; padding: 0; gap: 18px }
+.ed-run [aria-label="Execution inspector views"] [role=tab] { border-radius: 0; background: transparent; color: var(--ed-sub); font-size: 13px; padding: 12px 0; font-weight: 550 }
+.ed-run [aria-label="Execution inspector views"] [aria-selected=true] { color: var(--ed-link); box-shadow: inset 0 -2px var(--ed-link) }
+@container execution-detail (min-width: 940px) {
+  .ed-layout[data-side=true] { grid-template-columns: minmax(0,1fr) minmax(316px,31%) }
+  .ed-layout[data-side=false] .ed-side { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+@container execution-detail (width < 880px) {
+  .ed-performance { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .ed-performance > div:nth-child(n+3) { border-top: 1px solid var(--ed-rule) }
+  .ed-performance > div:nth-child(3) { border-left: 0 }
+}
+@container execution-detail (width < 590px) {
+  .ed-title h1,.ed-title input { font-size: 25px }
+  .ed-actions { gap: 6px }
+  .ed-actions > :is(button,a) { padding-inline: 8px; gap: 5px; font-size: 12px }
+  .ed-actions > :is(button,a) svg { width: 14px }
+  .ed-performance > div { padding: 11px 12px }
+  .ed-performance small { font-size: 11px }
+  .ed-performance strong { font-size: 17px }
+  .ed-results { gap: 2px }
+  .ed-results a > span { width: 7px }
+  .ed-tabs { gap: 13px }
+  .ed-toolbar { gap: 0 }
+  .ed-tabs button { padding-block: 11px; font-size: 12px }
+  .ed-steps code { font-size: 12px }
+}

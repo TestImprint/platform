@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "assets": {
+    "browserstack-setup.png": {
+      "capturedAt": "2026-11-18T15:08:28.207Z",
+      "sourceRoute": "/dashboard/platform",
+      "viewport": {
+        "width": 1440,
+        "height": 1180
+      },
+      "width": 1164,
+      "height": 570,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "2aab9a139b5a8ffc4d3789f70c5f2b6f22bdabda7fb8518bdf990f9192c41a5a",
+      "data": "isolated documentation demo"
+    },
+    "device-setup.png": {
+      "capturedAt": "2026-11-24T20:20:32.060Z",
+      "sourceRoute": "/dashboard/device-lab",
+      "viewport": {
+        "width": 1440,
+        "height": 1180
+      },
+      "width": 1152,
+      "height": 857,
+      "callouts": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "sha256": "0a2d0bdabffc7f47da185d046c728360ffcd7a58ac4931373eb755a160933b85",
+      "data": "isolated documentation demo"
+    },
+    "reporter-import.png": {
+      "capturedAt": "2026-11-18T15:08:51.180Z",
+      "sourceRoute": "/dashboard/settings",
+      "viewport": {
+        "width": 1440,
+        "height": 1550
+      },
+      "width": 896,
+      "height": 976,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "d88795316d7e0ff7220c04e05651440c2e20d7cfe09227eb5f445e416a4d5c76",
+      "data": "isolated documentation demo"
+    },
+    "automation-export.png": {
+      "capturedAt": "2026-11-24T20:20:39.791Z",
+      "sourceRoute": "/dashboard/flows/:id",
+      "viewport": {
+        "width": 1080,
+        "height": 1750
+      },
+      "width": 1056,
+      "height": 1386,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "c79647dc44b293ade8d7233ecf3b7ef373dc440f7cea82d7ca025fc5eda03e62",
+      "data": "isolated documentation demo"
+    },
+    "record-browser-flow.png": {
+      "capturedAt": "2026-12-17T17:07:09.838Z",
+      "sourceRoute": "/dashboard/cloud-recorder",
+      "viewport": {
+        "width": 1440,
+        "height": 1600
+      },
+      "width": 1164,
+      "height": 710,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "627c7019981efa23b3142e7fa2ffbcdc4a250c3126c2a9f31c93a5a8ae64d98f",
+      "data": "isolated documentation demo"
+    },
+    "flow-run-setup.png": {
+      "capturedAt": "2026-11-18T15:07:46.657Z",
+      "sourceRoute": "/dashboard/flows/:id",
+      "viewport": {
+        "width": 1440,
+        "height": 1600
+      },
+      "width": 672,
+      "height": 1018,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "63383d5b634e1d6678446e15dd7c6c63f3aa6a174b46b5f5028d3af2686c079c",
+      "data": "isolated documentation demo"
+    },
+    "snapshot-explorer.png": {
+      "capturedAt": "2026-11-18T15:07:59.420Z",
+      "sourceRoute": "/dashboard/runs/:id",
+      "viewport": {
+        "width": 1840,
+        "height": 1200
+      },
+      "width": 1548,
+      "height": 988,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "30fb5141f279f6c25a30259f20c573c8bb773e4ed65447e6b04e7b110345a57d",
+      "data": "isolated documentation demo"
+    },
+    "platform-health.png": {
+      "capturedAt": "2026-11-18T15:08:00.206Z",
+      "sourceRoute": "/dashboard/platform",
+      "viewport": {
+        "width": 1440,
+        "height": 1600
+      },
+      "width": 1164,
+      "height": 1264,
+      "callouts": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "d49c3f1001a782cb64ba7e677142766133f93546f256a79ad520e25c6bfab04b",
+      "data": "isolated documentation demo"
+    }
+  }
+}

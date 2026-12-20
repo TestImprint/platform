@@ -1,0 +1,290 @@
+.cloud-recorder {
+  --line: var(--workspace-border);
+  --rule: color-mix(in srgb, var(--line) 74%, transparent);
+  --text: var(--workspace-text);
+  --muted: var(--workspace-muted);
+  --accent: var(--workspace-accent);
+  --panel: var(--workspace-panel);
+  --cr-glass: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  color: var(--text);
+  max-width: 1536px;
+  margin-inline: auto;
+  font-size: 14px;
+  container: recorder / inline-size;
+}
+.cloud-recorder svg { flex: none }
+.cloud-recorder button:enabled { cursor: pointer }
+.cloud-recorder button:disabled { cursor: not-allowed }
+.cloud-recorder h1 { font-size: 30px; letter-spacing: -.03em; line-height: 1.2; font-weight: 650 }
+.cloud-recorder h2 { font-size: 17px; letter-spacing: -.02em; line-height: 1.35; font-weight: 600 }
+.cr-top, .cr-heading, .cr-guide, .cr-link, .cr-start, .cr-button, .cr-address, .cr-specs, .cr-specs span,
+.cr-state, .cr-advisor, .cr-tabs, .cr-tabs > div, .cr-tabs button, .cr-toolbar, .cr-last, .cr-loading,
+.cr-caption, .cr-steps-head, .cr-step-title, .cr-actions, .cr-highlight, .cr-confirm {
+  display: flex; align-items: center; gap: 8px
+}
+.cr-top { gap: 18px; margin-bottom: 20px; flex-wrap: wrap }
+.cr-guide { margin-left: auto; font-size: 13px; font-weight: 550; color: var(--muted); padding-block: 7px }
+.cr-guide svg:last-child { width: 14px }
+.cr-guide:hover { color: var(--accent) }
+.cr-link { color: var(--accent); font-size: 13px; font-weight: 550; gap: 4px }
+.cr-link svg { width: 15px }
+.cr-link:hover { text-decoration: underline; text-underline-offset: 4px }
+.cr-button {
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 7px;
+  padding-inline: 13px;
+  white-space: nowrap;
+}
+.cr-button:enabled:hover { background: var(--workspace-hover) }
+.cr-button:disabled { opacity: .62 }
+.cr-primary { background: var(--accent); border-color: transparent; color: var(--workspace-accent-ink) }
+.cr-primary:enabled:hover { background: color-mix(in srgb, var(--accent) 89%, var(--text)) }
+.cr-button:enabled:active { transform: translateY(1px) }
+.cr-field, .cr-address {
+  background: var(--workspace-input);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 11px;
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  color: var(--text);
+  font-size: 14px;
+}
+.cr-address { gap: 10px; color: var(--muted) }
+.cr-address input {
+  color: var(--text); flex: 1; min-width: 0; height: 100%;
+  background: transparent; outline: none; text-overflow: ellipsis
+}
+.cr-address input:disabled { opacity: 1; color: var(--muted) }
+.cr-address button { padding: 5px }
+.cr-address button:hover { color: var(--text) }
+.cr-address:focus-within, .cr-field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--workspace-accent-soft) }
+.cr-address:has([aria-invalid=true]) { border-color: var(--color-rose-400) }
+.cr-note, .cr-error { font-size: 12.5px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere }
+.cr-note button { display: inline-flex }
+.cr-error { color: var(--color-rose-300) }
+
+/* Session setup */
+.cr-setup, .cr-browser, .cr-steps {
+  background: var(--panel); border-radius: 12px; border: 1px solid var(--line);
+  min-width: 0; overflow: hidden
+}
+.cr-setup {
+  display: grid;
+  grid-template-columns: minmax(0,1.75fr) minmax(300px,1fr);
+  align-items: stretch;
+}
+.cr-setup form { padding: clamp(24px,2.8cqi,42px); padding-right: 0; align-self: center; min-width: 0 }
+.cr-setup h2 { font-size: 24px; letter-spacing: -.024em }
+.cr-setup form > p { color: var(--muted); margin-top: 5px; line-height: 1.6 }
+.cr-setup label, .cr-save label { display: block; font-weight: 550; font-size: 13px; margin-bottom: 7px }
+.cr-setup label { margin-top: 26px }
+.cr-start { gap: 10px; align-items: stretch }
+.cr-start .cr-address { padding-inline: 14px; min-height: 46px; font-size: 15px; flex: 1 }
+.cr-start .cr-button { min-height: 46px; padding-inline: 19px; font-size: 14px }
+.cr-start .cr-button svg { width: 18px; height: 18px }
+#cr-url-hint { margin-top: 9px }
+.cr-specs { margin-top: 25px; flex-wrap: wrap; font-size: 12px; color: var(--muted); gap: 18px }
+.cr-specs span { gap: 7px }
+.cr-specs span + span { border-left: 1px solid var(--line); padding-left: 18px }
+.cr-preview {
+  display: grid; place-items: center; position: relative; isolation: isolate;
+  color: color-mix(in srgb, var(--accent) 22%, var(--muted));
+}
+.cr-preview::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background:
+    radial-gradient(circle, currentColor .8px, transparent 1px) center / 16px 16px,
+    radial-gradient(ellipse, color-mix(in srgb, var(--accent) 25%,transparent), transparent 70%);
+  opacity: .35;
+  mask-image: linear-gradient(90deg, transparent, #000 26%);
+}
+.cr-preview svg { width: 91%; max-width: 440px }
+.cr-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: clamp(24px, 3.5cqi, 54px); margin: 30px 0 20px;
+}
+.cr-heading { justify-content: space-between; padding-bottom: 13px; border-bottom: 1px solid var(--line); flex-wrap: wrap }
+.cr-quick .cr-note { padding: 14px 0 }
+.cr-pick {
+  width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto;
+  text-align: left; align-items: center; gap: 14px; padding: 15px 7px;
+  border-bottom: 1px solid var(--rule);
+}
+.cr-pick:enabled:hover { background: var(--workspace-hover) }
+.cr-pick > span:first-child { display: grid; place-items: center; width: 36px; height: 36px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 9px }
+.cr-pick > span.cr-demo { color: var(--accent); border-color: transparent; background: var(--workspace-accent-soft) }
+.cr-pick strong, .cr-tips strong { font-weight: 600; line-height: 1.5; overflow-wrap: anywhere }
+.cr-pick small { color: var(--muted); margin-top: 3px; display: block; font-size: 12.5px; overflow-wrap: anywhere }
+.cr-pick-label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 550; color: var(--muted) }
+.cr-pick:first-of-type .cr-pick-label, .cr-pick:enabled:hover .cr-pick-label { color: var(--accent) }
+.cr-pick:disabled .cr-pick-label { display: none }
+.cr-all { margin-top: 14px }
+.cr-tips li { display: flex; gap: 13px; align-items: flex-start; padding: 16px 2px }
+.cr-tips li + li { border-top: 1px solid var(--rule) }
+.cr-tips svg { color: var(--accent); margin-top: 2px }
+.cr-tips li:nth-child(2) svg { color: var(--color-violet-300) }
+.cr-tips li:nth-child(3) svg { color: var(--color-emerald-400) }
+.cr-tips p { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.58 }
+.cr-tips kbd { border: 1px solid var(--line); font-size: 11px; font-family: inherit; background: var(--panel); color: var(--text); padding: 1px 5px; border-radius: 4px }
+
+/* Recording and review */
+.cr-state { gap: 12px; font-size: 12px; color: var(--muted) }
+.cr-state [role=status] { display: inline-flex; align-items: center; gap: 7px; line-height: 20px; font-weight: 600 }
+.cr-state [role=status]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor }
+.cr-state[data-state=Recording] [role=status], .cr-state[data-state=Disconnected] [role=status] { color: var(--color-rose-400) }
+.cr-state[data-state=Inspecting] [role=status] { color: var(--accent) }
+.cr-state[data-state=Connecting] [role=status] { color: var(--color-amber-300) }
+.cr-state time { font: 12px/1.4 ui-monospace, monospace; color: var(--text) }
+.cr-advisor { border-left: 1px solid var(--line); padding-left: 12px; gap: 5px; color: var(--accent) }
+.cr-top .cr-button { margin-left: auto }
+.cr-stop, .cr-danger {
+  color: var(--color-rose-300);
+  border-color: color-mix(in srgb,var(--color-rose-400) 34%, transparent);
+  background: color-mix(in srgb,var(--color-rose-400) 11%, transparent)
+}
+.cr-stop svg { fill: currentColor }
+.cr-stop:enabled:hover, .cr-danger:enabled:hover { background: color-mix(in srgb,var(--color-rose-400) 20%, transparent) }
+.cr-banner, .cr-confirm { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 13px 16px; margin-bottom: 14px }
+.cr-confirm strong { margin-right: auto; font-weight: 550 }
+.cr-studio { display: grid; gap: 18px; grid-template-columns: minmax(0,1fr) clamp(340px,29.5cqi,390px) }
+.cr-browser { align-self: start; container: live-browser / inline-size }
+.cr-tabs { overflow-x: auto; padding: 8px 12px 0; gap: 6px; scrollbar-width: thin; background: color-mix(in srgb, var(--workspace-canvas) 52%, var(--panel)); border-bottom: 1px solid var(--line) }
+.cr-tabs > div { gap: 0; color: var(--muted); border-bottom: 2px solid transparent }
+.cr-tabs > [data-active=true] { color: var(--accent); border-color: currentColor }
+.cr-tabs button { font-size: 12px; font-weight: 550; padding: 7px 11px; white-space: nowrap }
+.cr-tabs button + button { padding-inline: 3px 8px }
+.cr-tabs button:enabled:hover { background: var(--workspace-hover) }
+.cr-tabs button:disabled { opacity: .5 }
+.cr-toolbar { padding: 11px 13px; gap: 12px; border-bottom: 1px solid var(--line) }
+.cr-toolbar .cr-address { flex: 1; height: 35px; min-height: 35px; font-size: 12.5px }
+.cr-toolbar [role=group] { background: var(--workspace-canvas); border-color: var(--line) }
+.cr-toolbar [aria-pressed=true] { color: var(--accent); background: var(--workspace-accent-soft) }
+.cr-last, .cr-caption, .cr-loading { font-size: 12.5px; color: var(--muted) }
+.cr-caption { min-height: 56px; border-top: 1px solid var(--line); padding: 12px 15px }
+.cr-caption svg { color: var(--accent) }
+.cr-frame { background: var(--workspace-input) }
+/* The keyboard surface sits over the canvas, even in themes with opaque inputs. */
+.workspace-shell .cloud-recorder .cr-frame textarea.cr-keyboard {
+  position: absolute; inset: 0; width: 100%; height: 100%; cursor: default;
+  color: transparent; background: transparent; caret-color: transparent; resize: none
+}
+.cr-keyboard:disabled { pointer-events: none }
+.workspace-shell .cr-frame textarea.cr-keyboard:focus-visible { outline-offset: -2px }
+.cr-loading { position: absolute; inset: 0; justify-content: center; background: var(--workspace-canvas); font-size: 14px }
+.cr-loading svg { color: var(--accent) }
+@media (prefers-reduced-motion: no-preference) {
+  .cr-loading svg { animation: cr-turn 1.4s linear infinite }
+  @keyframes cr-turn { to { transform: rotate(360deg) } }
+}
+.cr-steps { display: flex; flex-direction: column; min-height: 380px }
+.cr-steps-head { min-height: 56px; padding: 8px 15px; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line) }
+.cr-steps-head > span { background: var(--workspace-hover); color: var(--muted); font-size: 12px; font-weight: 600; border-radius: 5px; padding: 2px 7px }
+.cr-warnings { margin-left: auto; font-size: 12px; color: var(--color-amber-300); font-weight: 600; padding: 5px 8px; background: color-mix(in srgb, currentColor 9%, transparent); border-radius: 5px }
+.cr-warnings:hover { text-decoration: underline }
+.cr-scroll { position: relative; min-height: 100px; flex: 1 1 auto; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain }
+.cr-scroll ol { position: absolute; inset: 0 }
+.cr-empty { padding: 28px 14px; font-size: 13px; color: var(--muted); text-align: center }
+.cr-scroll li { --tone: var(--color-emerald-400); padding: 11px 13px 13px 14px; font-size: 13px; border-bottom: 1px solid var(--rule); min-width: 0 }
+.cr-scroll li[data-kind=navigate], .cr-scroll li[data-kind=browserContext] { --tone: var(--color-violet-300) }
+.cr-scroll li[data-kind=click] { --tone: var(--accent) }
+.cr-scroll li:hover { background: color-mix(in srgb,var(--workspace-hover) 62%,transparent) }
+.cr-scroll li[data-active=true] { box-shadow: inset 3px 0 var(--accent); background: color-mix(in srgb,var(--accent) 7%,transparent) }
+.cr-step-title strong { font-weight: 600; color: var(--tone); text-transform: capitalize }
+.cr-index { display: grid; place-items: center; min-width: 23px; height: 23px; background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone); font-size: 12px; font-weight: 600; padding-inline: 3px; border-radius: 6px }
+.cr-step-target, .cr-code, .cr-highlight span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+.cr-actions { margin-left: auto; gap: 0; color: var(--muted) }
+.cr-actions button { display: grid; place-items: center; height: 29px; width: 29px; border-radius: 6px }
+.cr-actions button:hover { background: var(--workspace-hover); color: var(--text) }
+.cr-actions button + button:hover { color: var(--color-rose-400) }
+.cr-code, .cr-highlight { font: 12px/1.55 ui-monospace,monospace; color: var(--muted); margin-top: 3px }
+.cr-code { padding-left: 31px }
+.cr-highlight { width: 100%; min-height: 27px; padding-left: 5px; gap: 12px; text-align: left; border-radius: 5px }
+.cr-highlight:hover, .cr-highlight[aria-pressed=true] { color: var(--accent); background: var(--workspace-accent-soft) }
+.cr-review { margin: 8px 0 0 31px; padding: 9px 11px; color: var(--color-amber-300); font-size: 12px; border-radius: 5px; background: color-mix(in srgb,currentColor 7%,transparent); overflow-wrap: anywhere }
+.cr-review p { margin-top: 3px; color: var(--text) }
+.cr-editor { margin-top: 7px; display: grid; gap: 9px; font-size: 12px; color: var(--muted) }
+.cr-editor label { min-width: 0 }
+.cr-editor .cr-field { display: block; margin-top: 4px; min-height: 33px; font: 12px ui-monospace,monospace; padding-inline: 9px }
+.cr-editor > div { display: flex; gap: 7px }
+.cr-editor .cr-button { flex: 1; min-height: 32px; font-size: 12px }
+.cr-save { padding: 14px 16px 16px; border-top: 1px solid var(--line) }
+.cr-save .cr-button { width: 100%; min-height: 38px; margin-top: 10px }
+.cr-save .cr-note { margin-top: 8px }
+@container recorder (max-width: 1060px) {
+  .cr-setup { grid-template-columns: minmax(0,1fr) 33% }
+  .cr-resources { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) }
+  .cr-studio { grid-template-columns: minmax(0,1fr) 308px; gap: 14px }
+}
+@container recorder (max-width: 830px) {
+  .cr-setup { grid-template-columns: minmax(0,1fr); position: relative; isolation:isolate }
+  .cr-setup form { padding-right: 24px }
+  .cr-setup form > p { max-width: 62% }
+  .cr-preview { position: absolute; right: 10px; top: 0; width: 230px; z-index: -1 }
+  .cr-resources { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
+  .cr-pick { padding-inline: 0; gap: 9px }
+  .cr-pick-label { font-size: 0; gap: 0 }
+  .cr-studio { grid-template-columns: minmax(0,1fr) }
+  .cr-scroll { max-height: 350px }
+  .cr-scroll ol { position: static }
+  .cr-steps { min-height: 0 }
+}
+@container recorder (max-width: 670px) {
+  .cr-resources { grid-template-columns: minmax(0,1fr); margin-top: 22px }
+  .cr-top { gap: 10px; margin-bottom: 15px }
+  .cloud-recorder h1 { font-size: 26px }
+  .cr-setup form { padding: 21px }
+  .cr-setup label { margin-top: 20px }
+  .cr-preview { width: 184px; top: 7px }
+  .cr-specs { margin-top: 18px }
+  .cr-guide { font-size: 12px; gap: 5px }
+  .cr-guide svg:last-child { display: none }
+  .cr-top .cr-state { order: 3; width: 100%; min-height: 24px }
+  .cr-toolbar { flex-wrap: wrap; padding: 10px }
+  .cr-toolbar .cr-address { flex: 1 1 210px }
+  .cr-toolbar [role=group] { margin-left: auto }
+  .cr-step-title button { min-width: 34px; min-height: 34px }
+  .cr-confirm { flex-wrap: wrap }
+  .cr-confirm strong { flex-basis: 100% }
+}
+@container recorder (max-width: 500px) {
+  .cr-setup form { padding: 18px }
+  .cr-setup h2 { font-size: 21px }
+  .cr-setup form > p { max-width: 65%; font-size: 13px; line-height: 1.45 }
+  .cr-preview { width: 34%; top: 22px; right: 4px }
+  .cr-preview svg { width: 100% }
+  .cr-start { flex-direction: column }
+  .cr-start .cr-address { flex: none; width: auto; height: 44px; min-height: 0; padding-inline: 10px }
+  .cr-start input, .cr-save input { font-size: 16px }
+  .cr-start .cr-button { min-height: 42px }
+  .cr-specs, .cr-specs span { gap: 5px; font-size: 11px }
+  .cr-specs { justify-content: space-between; max-width: 342px }
+  .cr-specs svg { width: 14px }
+  .cr-specs span + span { padding-left: 0; border: 0 }
+  .cr-top .cr-button { padding-inline: 9px; gap: 6px; font-size: 12px }
+  .cr-heading .cr-link { font-size: 12px }
+  .cr-tips li { padding-block: 13px }
+  .cr-pick { padding-block: 13px; gap: 12px }
+  .cr-last { display: none }
+  .cr-toolbar [role=group] { width: 100% }
+  .cr-toolbar [role=group] button { flex: 1; justify-content: center; min-height: 35px }
+}
+@container recorder (max-width: 350px) {
+  .cloud-recorder h1 { font-size: 22px }
+  .cr-top { gap: 7px }
+  .cr-guide svg, .cr-stop svg, .cr-specs svg { display: none }
+  .cr-step-title { gap: 6px }
+  .cr-setup form { padding: 15px }
+  .cr-top .cr-button { padding-inline: 8px }
+  .cr-preview { top: 28px }
+  .cr-steps-head { padding-inline: 12px }
+  .cr-state { gap: 8px }
+  .cr-advisor { padding-left: 7px }
+}

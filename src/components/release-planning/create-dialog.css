@@ -1,0 +1,30 @@
+.rl-create {
+  --inset: clamp(16px, 4vw, 24px);
+  margin: auto;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--workspace-panel);
+  color: var(--text);
+  border: 1px solid var(--workspace-border);
+  border-radius: 14px;
+  box-shadow: 0 24px 80px #040c1940;
+}
+.rl-create::backdrop { background: rgb(3 8 16 / 65%); backdrop-filter: blur(3px) }
+.rl-create :is(header, footer) { display: flex; align-items: center; gap: 10px; padding: 16px var(--inset) }
+.rl-create header { justify-content: space-between; border-bottom: 1px solid var(--rule) }
+.rl-create h2 { font-size: 21px; font-weight: 600; line-height: 1.3; letter-spacing: -.02em }
+.rl-create header button { display: grid; place-items: center; width: 34px; height: 34px; color: var(--muted); border-radius: 6px }
+.rl-create header button:enabled:hover { color: var(--text); background: var(--workspace-hover) }
+.rl-create fieldset { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 18px; padding: var(--inset) }
+.rl-create label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; color: var(--body); font-size: 13px; font-weight: 550 }
+.rl-create small { margin-left: 5px; font-size: 12px; font-weight: 400; color: var(--muted) }
+.rl-create .rl-field { width: 100%; min-width: 0; min-height: 41px; font-size: 14px; font-weight: 400 }
+.rl-create [role=alert] { color: var(--color-rose-300); font-size: 13px; overflow-wrap: anywhere }
+.rl-create [role=alert] button { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.rl-create footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--rule) }
+@media (max-width: 480px) {
+  .rl-create .rl-field { min-height: 44px; font-size: 16px }
+  .rl-create .rl-button { min-height: 42px; flex-grow: 1; justify-content: center }
+}

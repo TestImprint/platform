@@ -1,0 +1,17 @@
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
+import { requireAuth, type AppEnv } from "../middleware";
+import { requireWorkspacePermission } from "../authorization";
+import { readJsonWithSchema } from "../validation";
+import { dataOverview, connectionSchema, checkSchema, saveDataConnection, probeDataConnection, saveDataCheck, startDataJob, getDataJob, cancelDataJob } from "../data-streams";
+export const dataStreamRoutes = new Hono<AppEnv>();
+dataStreamRoutes.use("*", requireAuth);
+dataStreamRoutes.use("*", async (c, next) => { c.header("Cache-Control", "private, no-store"); await next(); });
+dataStreamRoutes.get("/", async (c) => c.json(await dataOverview(c.get("workspaceId"))));
+dataStreamRoutes.post("/connections", requireWorkspacePermission("quality:manage"), async (c) => c.json(await saveDataConnection(c.get("workspaceId"), c.get("userId"), await readJsonWithSchema(c, connectionSchema)), 201));
+dataStreamRoutes.post("/connections/:id/probe", requireWorkspacePermission("quality:manage"), async (c) => { try { return c.json(await probeDataConnection(c.get("workspaceId"), c.req.param("id"))); } catch (error) { if (error instanceof HTTPException) throw error; return c.json({ error: "Connection probe failed. Check the configured target, credentials and deployment network access." }, 422); } });
+dataStreamRoutes.post("/checks", requireWorkspacePermission("flows:write"), async (c) => c.json(await saveDataCheck(c.get("workspaceId"), c.get("userId"), await readJsonWithSchema(c, checkSchema)), 201));
+dataStreamRoutes.post("/jobs", requireWorkspacePermission("runs:execute"), async (c) => { const input = await readJsonWithSchema(c, z.object({ checkId: z.string().min(1).max(200) }).strict()); return c.json(await startDataJob(c.get("workspaceId"), c.get("userId"), input.checkId), 202); });
+dataStreamRoutes.get("/jobs/:id", async (c) => c.json(await getDataJob(c.get("workspaceId"), c.req.param("id"))));
+dataStreamRoutes.post("/jobs/:id/cancel", requireWorkspacePermission("runs:execute"), async (c) => c.json(await cancelDataJob(c.get("workspaceId"), c.req.param("id"))));

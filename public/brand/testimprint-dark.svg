@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="pearl" viewBox="0 0 196 40" width="196" height="40" role="img" aria-labelledby="title">
+  <title id="title">TestImprint</title>
+  <style>
+    :target #ridges stop:first-child { stop-color: #f1fbff }
+    :target #ridges stop:last-child { stop-color: #6db6ff }
+    :target .check { stroke: #3bd9ef }
+  </style>
+  <defs>
+    <linearGradient id="ridges" x1="0" y1="0" x2=".35" y2="1">
+      <stop stop-color="#53efff"/>
+      <stop offset="1" stop-color="#3985ff"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="url(#ridges)" stroke-width="3.1" d="M2.5 21.5C2.8 18 2.1 13 5.6 8.5C8.6 4.5 12.8 2.4 18.3 2.4C26.3 2.4 33 8.2 34.2 15.3M3.4 29C7.3 25.4 7.6 22 7.8 17.5A10.6 10.6 0 0 1 29 17.7M7.2 34C12.6 28.7 13 24.4 13.1 17.8A5.3 5.3 0 0 1 23.7 17.8V21M13.2 36.8C17.2 31.6 18.4 25.1 18.4 18.1"/>
+    <path class="check" stroke="#36f4c1" stroke-width="4" d="M22 30L27.5 35.5L38 23.2"/>
+  </g>
+  <g fill="#f3f8ff" fill-rule="evenodd">
+    <path transform="translate(48)" d="M0 10H15.5V13.7H9.9V29.5H5.6V13.7H0Z"/>
+    <path transform="translate(61)" d="M14.4 23.4H4C4.6 26.7 9.1 27.4 11.5 25L13.7 27.3C12.4 28.9 10.3 29.8 7.8 29.8C3.2 29.8 0 26.7 0 22.2C0 17.8 3.2 14.7 7.4 14.7C12 14.7 14.9 18.1 14.4 23.4ZM4 20.7H10.6C10.1 17 4.6 17 4 20.7Z"/>
+    <path transform="translate(76.5)" d="M0 27.5L2 24.9C3.2 25.9 4.9 26.6 6.3 26.6C7.7 26.6 8.1 26.2 8.1 25.6C8.1 23.5.7 24.6.7 19.2C.7 16.5 3 14.7 6.3 14.7C8.5 14.7 10.4 15.4 11.7 16.7L9.7 19.2C8.9 18.4 7.6 17.9 6.4 17.9C5.4 17.9 4.7 18.2 4.7 19C4.7 20.9 12.1 20 12.1 25.2C12.1 28 9.8 29.8 6.2 29.8C3.9 29.8 1.6 29 0 27.5Z"/>
+    <path transform="translate(89.3)" d="M2 11H6V15H10V18.3H6V24C6 25.5 6.8 26.1 8.1 26.1H10V29.5H7.5C3.9 29.5 2 27.9 2 24.5V18.3H0V15H2Z"/>
+    <path transform="translate(101.7)" d="M0 10H4.3V29.5H0Z"/>
+    <path transform="translate(109.3)" d="M0 15H3.9V16.5C5.5 14.2 10.4 13.9 12.5 16.9C15.9 12.8 23.2 14.3 23.2 20.2V29.5H19.1V20.9C19.1 17.2 13.6 17.2 13.6 21.2V29.5H9.6V20.9C9.6 17.2 4.1 17.2 4.1 21.2V29.5H0Z"/>
+    <path transform="translate(135.1)" d="M0 15H4V16.4A6.4 6.4 0 0 1 8.6 14.7C12.7 14.7 15.3 18 15.3 22.2C15.3 26.6 12.4 29.8 8.6 29.8A6.1 6.1 0 0 1 4.1 28.1V35.5H0ZM4 22.2C4 27.5 11.1 27.5 11.1 22.2C11.1 17 4 17 4 22.2Z"/>
+    <path transform="translate(152.5)" d="M0 15H4V16.8C5 15 7 14.3 9.2 14.9L9.2 18.9C6 18.3 4.1 19.6 4.1 22.6V29.5H0Z"/>
+    <path transform="translate(163.7)" d="M0 15H4.1V29.5H0ZM-.3 10.7A2.35 2.35 0 1 1 4.4 10.7A2.35 2.35 0 0 1 -.3 10.7Z"/>
+    <path transform="translate(170.8)" d="M0 15H3.9V16.5C6.6 13.2 14 14.1 14 20.4V29.5H9.9V21.3C9.9 17.1 4.1 17.4 4.1 21.3V29.5H0Z"/>
+    <path transform="translate(186)" d="M2 11H6V15H10V18.3H6V24C6 25.5 6.8 26.1 8.1 26.1H10V29.5H7.5C3.9 29.5 2 27.9 2 24.5V18.3H0V15H2Z"/>
+  </g>
+</svg>

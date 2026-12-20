@@ -1,0 +1,9 @@
+export type Scalar = string | number | boolean | null;
+export type DataConnection = { driver: "sqlite"; path: string } | { driver: "postgres"; url: string; tls: boolean };
+export type ValueAssertion = { source: "rowCount" | "column" | "messageCount" | "message"; column?: string; messageIndex?: number; path?: string; operator: "equals" | "contains" | "exists" | "gte" | "lte"; expected?: unknown };
+export type DatabaseCheck = { kind: "database"; connectionId: string; sql: string; parameters: Scalar[]; assertions: ValueAssertion[]; waitMs: number; intervalMs: number };
+export type StreamAction = { type: "send" | "expect" | "disconnect" | "reconnect"; value?: unknown; path?: string; operator?: "equals" | "contains" | "exists"; expected?: unknown; timeoutMs?: number };
+export type StreamCheck = { kind: "websocket" | "sse" | "grpc"; url: string; headers: Record<string, string>; actions: StreamAction[]; assertions: ValueAssertion[]; timeoutMs: number; maxMessages: number; proto?: string; service?: string; method?: string; requests?: unknown[]; graphql?: { operation: string; variables?: Record<string, unknown>; connectionParams?: Record<string, unknown> } };
+export type DataCheck = DatabaseCheck | StreamCheck;
+export type Observation = { source: string; path?: string; operator: string; passed: boolean; actual?: unknown; expected?: unknown; message?: string };
+export type DataCheckResult = { status: "passed" | "failed" | "error"; durationMs: number; observations: Observation[]; attempts: number; rowCount?: number; messageCount?: number; events?: Array<{ type: string; elapsedMs: number; message?: string }>; error?: string };

@@ -1,0 +1,82 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+node_modules/
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# build output
+/build
+/dist
+/packages/*/dist/
+
+# misc
+.DS_Store
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+
+# database/storage
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+.aider*
+
+# local split repositories
+/repos/
+
+# local tooling/output
+.cache/
+.turbo/
+/.playwright-mcp/
+/.tanstack/
+playwright-report/
+test-results/
+*.log
+*.local
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+
+# local Docker data
+docker-data/
+*.pid
+
+# connector tokens
+.*-connector-token
+/deploy/hosted/*.env
+/deploy/hosted/*-token
+backups/
+
+# local runtime state and ad hoc screenshots
+/var/
+/*-dashboard.png
+/*-home.png
+/*-loggedin.png

@@ -1,0 +1,1 @@
+ALTER TABLE "TestCaseStep" ADD COLUMN "qaseDepth" INTEGER;

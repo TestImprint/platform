@@ -1,0 +1,53 @@
+.sc-editor {
+  --inset: clamp(16px, 4vw, 24px);
+  margin: auto;
+  padding: 0;
+  width: min(552px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  box-shadow: 0 24px 80px #040c1940;
+}
+.sc-editor::backdrop { background: rgb(3 8 16 / 65%); backdrop-filter: blur(3px) }
+.sc-editor :is(header, footer) { display: flex; align-items: center; gap: 10px; padding: 15px var(--inset) }
+.sc-editor header { justify-content: space-between; border-bottom: 1px solid var(--rule) }
+.sc-editor h2 { font-size: 21px; font-weight: 600; line-height: 1.3; letter-spacing: -.02em }
+.sc-editor header button { display: grid; place-items: center; width: 34px; height: 34px; color: var(--muted); border-radius: 6px }
+.sc-editor header button:enabled:hover { color: var(--text); background: var(--workspace-hover) }
+.sc-editor fieldset { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 16px; padding: var(--inset) }
+.sc-editor label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; color: var(--body); font-size: 13px; font-weight: 550 }
+.sc-editor .sc-editor-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px }
+.sc-editor .sc-editor-wide { grid-column: 1 / -1 }
+.sc-editor .sc-field { width: 100%; min-width: 0; min-height: 40px; font-size: 14px; font-weight: 400 }
+.sc-editor .sc-field:is([readonly], :disabled) { color: var(--muted) }
+.sc-editor :is(small, p) { font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.5 }
+.sc-editor p { overflow-wrap: anywhere }
+.sc-editor small { margin-left: 4px }
+.sc-editor :is(.sc-editor-pair, label) + p { margin-top: -9px }
+.sc-editor .sc-editor-suite { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 550; color: var(--body) }
+.sc-editor .sc-editor-suite svg { flex-shrink: 0; color: var(--accent) }
+.sc-editor summary { color: var(--body); font-size: 13px; font-weight: 550; cursor: pointer; width: fit-content }
+.sc-editor summary:hover { color: var(--accent) }
+.sc-editor details label { margin-top: 12px }
+.sc-editor .sc-editor-check { display: flex; align-items: center; gap: 9px; cursor: pointer; width: fit-content }
+.sc-editor .sc-editor-check input { accent-color: var(--accent); width: 16px; height: 16px }
+.sc-editor [role=alert] { color: var(--color-rose-300); font-size: 13px }
+.sc-editor p :is(a, button) { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.sc-editor footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--rule) }
+.sc-editor footer p { flex-basis: 100% }
+@media (max-width: 550px) {
+  .sc-editor :is(header, footer) { padding-block: 12px }
+  .sc-editor fieldset { gap: 12px }
+  .sc-editor .sc-editor-pair { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .sc-editor :is(.sc-editor-pair, label) + p { margin-top: -6px }
+  .sc-editor .sc-field { min-height: 44px; font-size: 16px }
+  .sc-editor .sc-button { min-height: 42px; flex-grow: 1; justify-content: center }
+}
+@media (min-width: 360px) and (max-width: 550px) {
+  .sc-editor .sc-editor-pair:has(.sc-editor-wide) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end }
+  .sc-editor label:has([type=number]) small { display: none }
+}

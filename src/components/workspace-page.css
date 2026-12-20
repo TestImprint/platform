@@ -1,0 +1,118 @@
+.work-page {
+  container: work / inline-size;
+  max-width: 1536px;
+  margin-inline: auto;
+  padding-bottom: 28px;
+  color: var(--workspace-text);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  --work-body: color-mix(in srgb, var(--workspace-text) 72%, var(--workspace-muted));
+  --work-rule: color-mix(in srgb, var(--workspace-border) 80%, transparent);
+}
+.work-head { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; margin-bottom: 20px }
+.work-head h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.03em; font-weight: 650; margin-right: auto }
+.work-head a, .work-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--work-body);
+  font-size: 13px;
+  font-weight: 550;
+}
+.work-head a:hover, .work-link:hover { color: var(--workspace-accent) }
+.work-page :is(button, select):enabled { cursor: pointer }
+.work-page :where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 2px;
+}
+.work-page :where(button, select, input, textarea, pre, fieldset, form, article, section) { min-width: 0; max-width: 100% }
+.work-page :where(h2, h3, h4, p, li, a, output, code, dd) { overflow-wrap: anywhere }
+.work-page :where(.text-slate-500) { color: var(--workspace-muted) }
+.work-page .work-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 22px;
+  border-bottom: 1px solid var(--workspace-border);
+  max-width: 100%;
+  min-width: 0;
+  margin-bottom: 18px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--workspace-border) transparent;
+}
+.work-page .work-tabs > button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 550;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--workspace-muted);
+  padding: 6px 0 11px;
+  gap: 7px;
+  min-height: 38px;
+  outline-offset: -2px;
+}
+.work-page .work-tabs > button:hover { color: var(--workspace-text) }
+.work-page .work-tabs > :is([aria-selected=true],[aria-pressed=true]) {
+  color: var(--workspace-accent);
+  box-shadow: 0 -2px inset var(--workspace-accent);
+}
+.work-page .work-panel {
+  min-width: 0;
+  padding: clamp(16px,1.5cqw,23px);
+  border: 1px solid var(--workspace-border);
+  border-radius: 12px;
+  background: var(--workspace-panel);
+  color: var(--work-body);
+}
+.work-page .work-heading { color: var(--workspace-text); font-size: 17px; line-height: 1.35; font-weight: 625; letter-spacing: -.016em }
+.work-page .work-control, .work-page .work-field {
+  background: var(--workspace-panel);
+  color: var(--work-body);
+  border: 1px solid var(--workspace-border);
+  border-radius: 7px;
+  padding: 7px 12px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+.work-page .work-control { display: inline-flex; justify-content: center; align-items: center; gap: 6px }
+.work-page .work-control:enabled:hover { color: var(--workspace-text); background: var(--workspace-hover) }
+.work-page .work-control:disabled { opacity: .48; cursor: not-allowed }
+.work-page .work-control.work-primary { color: var(--workspace-accent-ink); background: var(--workspace-accent); border-color: transparent; font-weight: 650 }
+.work-page .work-control.work-primary:enabled:hover { color: var(--workspace-accent-ink); background: color-mix(in srgb,var(--workspace-accent) 90%,var(--workspace-canvas)) }
+.work-page .work-field { font-weight: 400; padding-inline: 10px; color: var(--workspace-text); background: var(--workspace-input) }
+.work-page .work-field::placeholder { color: var(--workspace-muted) }
+.work-page .work-search { display: flex; gap: 7px; align-items: center; color: var(--workspace-muted); min-width: 0 }
+.work-search input { background: transparent; width: 100%; min-width: 0; color: var(--workspace-text) }
+.work-search input:focus-visible { outline: none }
+.work-search:focus-within { outline: 2px solid var(--workspace-accent); outline-offset: 2px }
+.work-search svg { flex-shrink: 0 }
+.work-page .work-count { padding: 1px 7px; font-size: 12px; font-weight: 600; border-radius: 5px; color: var(--workspace-muted); background: var(--workspace-hover) }
+.work-page .work-tally { font-weight: 650; font-size: 26px; line-height: 1.22; letter-spacing: -.02em; color: var(--workspace-text) }
+@container work (width < 640px) {
+  .work-head { margin-bottom: 14px; gap: 5px 12px }
+  .work-head h1 { font-size: 25px }
+  .work-page .work-field { min-height: 40px; font-size: 16px }
+  .work-page .work-control { min-height: 38px }
+  .work-page .work-tabs { gap: 16px; margin-bottom: 14px }
+  .work-page .work-tabs > button { font-size: 13px }
+}
+
+@container work (width < 855px) {
+  .work-page .work-tabs { flex-wrap: wrap; gap: 2px 14px }
+  .work-page .work-tabs > button { font-size: 13px; padding-block: 8px }
+}
+@container work (width < 580px) {
+  .work-page .work-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 6px; border-bottom: none }
+  .work-page .work-tabs > button { white-space: normal; border-radius: 6px; padding: 7px 3px; font-size: 12px; text-align: center }
+  .work-page .work-tabs > button:last-child:nth-child(odd) { grid-column: span 2 }
+  .work-page .work-tabs > :is([aria-pressed=true],[aria-selected=true]) { background: var(--workspace-accent-soft); box-shadow: none }
+}

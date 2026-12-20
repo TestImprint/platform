@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grove Paper · Sample checkout</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box }
+    body {
+      --ink: #183f34;
+      --line: #cfcfc0;
+      --serif: Georgia, "Times New Roman", serif;
+      background: #faf8f0;
+      color: var(--ink);
+      margin: auto;
+      width: min(1080px, 91%);
+      font: 18px/1.4 "Avenir Next", "Trebuchet MS", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    header, .brand, .line, button { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+    header { height: 90px; border-bottom: 1px solid var(--line) }
+    .brand { font: bold 30px var(--serif); letter-spacing: -1.2px }
+    .sample { font: bold 14px monospace; letter-spacing: 1.5px; text-transform: uppercase }
+    main {
+      display: grid;
+      grid-template-columns: 1.12fr 1fr;
+      align-items: center;
+      gap: 8%;
+      padding: 36px 0;
+      min-height: calc(100svh - 90px);
+    }
+    figure, h1, p { margin: 0 }
+    figure svg { display: block; width: 100%; border-radius: 8px; background: #ece4d0 }
+    figcaption { padding-top: 19px }
+    .line { font-size: 23px; font-weight: 600 }
+    figcaption strong { font: bold 26px var(--serif); letter-spacing: -.6px }
+    p { color: #53665b }
+    h1 { font: normal 54px/1.04 var(--serif); letter-spacing: -2px; margin-bottom: 14px }
+    .options { display: grid; gap: 12px; margin: 28px 0 }
+    button {
+      width: 100%; color: inherit; background: transparent; border: 1px solid #b6bcb0;
+      border-radius: 8px; padding: 16px 20px; cursor: pointer; font: inherit; font-weight: 600;
+    }
+    button * { pointer-events: none }
+    button:focus-visible { outline: 3px solid #ac571e; outline-offset: 3px }
+    .options button { text-align: left }
+    .options button::before {
+      content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #89978c; flex: none;
+    }
+    .options span { flex: 1 }
+    small { display: block; font-size: 16px; font-weight: 500; color: #53665b }
+    .options button:hover { border-color: var(--ink) }
+    .options button[aria-pressed=true] {
+      border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: #e7eddf;
+    }
+    .options button[aria-pressed=true]::before { background: var(--ink); box-shadow: inset 0 0 0 4px #e7eddf; border-color: var(--ink) }
+    .total { border-top: 1px solid var(--line); padding-top: 18px }
+    .action { background: var(--ink); color: #fffdf4; border: none; margin-top: 22px; font-size: 20px; padding: 18px 22px }
+    .action:hover { background: #295b49 }
+    .action::after { content: ""; width: 10px; height: 10px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg) }
+    #confirmation svg { margin-bottom: 24px }
+    #confirmation p { margin-bottom: 28px }
+    @media (max-width: 840px) {
+      body { width: min(92%, 520px); font-size: 16px }
+      main { grid-template-columns: 1fr; gap: 24px; padding: 24px 0; min-height: 0 }
+      header { height: 72px }
+      .brand { font-size: 22px; gap: 5px }
+      .brand svg { width: 24px }
+      .sample { font-size: 11px; letter-spacing: .6px }
+      figure { display: flex; gap: 14px; align-items: center }
+      figure svg { width: 28% }
+      figcaption { padding: 0; flex: 1 }
+      figcaption .line { display: block; font-size: 16px }
+      figcaption strong { display: block; font-size: 20px }
+      figcaption p, small { font-size: 14px }
+      h1 { font-size: 38px; margin-bottom: 9px }
+      button { padding: 13px 11px; gap: 8px }
+      .options { margin: 20px 0 }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="35" height="38" viewBox="0 0 35 38" fill="currentColor" aria-hidden="true">
+        <path d="M17 20Q7 9 18 0Q28 10 17 20M15 24Q0 24 0 10Q15 11 15 24M20 24Q20 11 35 10Q35 24 20 24M15 37Q0 37 0 24Q15 25 15 37M20 37Q20 25 35 24Q35 37 20 37"/>
+      </svg>
+      Grove Paper
+    </div>
+    <span class="sample">Recorder sample</span>
+  </header>
+  <main>
+    <figure>
+      <svg viewBox="0 0 520 396" aria-hidden="true">
+        <defs>
+          <pattern id="cloth" width="4" height="4" patternUnits="userSpaceOnUse">
+            <path d="M0 1h4M1 0v4" stroke="#fff" opacity=".08"/>
+          </pattern>
+          <g id="book">
+            <rect x="1" y="9" width="182" height="261" rx="9" fill="#603b19" opacity=".2"/>
+            <rect width="184" height="264" rx="9" fill="#483b29"/>
+            <rect x="5" y="4" width="177" height="257" rx="6" fill="#fff6df"/>
+            <rect width="184" height="255" rx="7" fill="currentColor"/>
+            <rect width="184" height="255" rx="7" fill="url(#cloth)"/>
+            <path d="M15 0v254" stroke="#151610" stroke-opacity=".25" stroke-width="3"/>
+            <path d="M17 0v254" stroke="#fff" stroke-opacity=".2"/>
+            <path d="M159 0v258" stroke="#201d17" stroke-opacity=".55" stroke-width="8"/>
+            <path d="M51 261v21l7-6 7 6v-21" fill="currentColor"/>
+          </g>
+        </defs>
+        <g transform="translate(73 51) rotate(-13 92 132)" color="#c66338">
+          <use href="#book"/>
+          <g fill="none" stroke="#ffcf88" stroke-width="1.6">
+            <circle cx="88" cy="98" r="23"/><circle cx="88" cy="98" r="30"/>
+            <circle cx="88" cy="98" r="37"/><circle cx="88" cy="98" r="44"/>
+            <path d="M45 176h86m-70 8h54"/>
+          </g>
+        </g>
+        <g transform="translate(248 72) rotate(10 92 132)" color="#154735">
+          <use href="#book"/>
+          <g fill="#efcc86">
+            <path d="M91 61c-29 26-19 48 0 65 22-21 20-43 0-65M83 154C55 150 39 132 39 101c29 7 43 24 44 53M99 154c27-4 44-22 44-53-29 7-43 24-44 53"/>
+            <path d="M48 185h86m-69 8h52" stroke="#efcc86" stroke-width="1.6"/>
+          </g>
+        </g>
+      </svg>
+      <figcaption>
+        <div class="line"><strong>Field notebook duo</strong> $24.00</div>
+        <p>Two A5 notebooks · Moss &amp; clay</p>
+      </figcaption>
+    </figure>
+    <section id="checkout">
+      <h1>Checkout</h1>
+      <p>Choose delivery, then place a sample order. Nothing will be charged or shipped.</p>
+      <div class="options" role="group" aria-label="Delivery method">
+        <button id="standard-delivery" data-testid="standard-delivery" aria-pressed="true">
+          <span>Standard delivery<small>3–5 business days</small></span>Free
+        </button>
+        <button id="express-delivery" data-testid="express-delivery" aria-pressed="false">
+          <span>Express delivery<small>1–2 business days</small></span>$6.00
+        </button>
+      </div>
+      <div class="line total">Total <output id="total" aria-label="Order total">$24.00</output></div>
+      <button id="place-order" data-testid="place-order" class="action">Place sample order</button>
+    </section>
+    <section id="confirmation" hidden>
+      <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
+        <circle cx="44" cy="44" r="41" fill="#dce7cc" stroke="#285341" stroke-width="2" stroke-dasharray="3 4"/>
+        <path d="M25 44l13 14 26-30" stroke="#285341" fill="none" stroke-width="6"/>
+      </svg>
+      <h1 id="receipt" tabindex="-1">Sample order confirmed</h1>
+      <p>Practice complete. No payment or shipment was made.</p>
+      <div class="line total"><span id="delivery"></span><span id="paid"></span></div>
+      <button id="reset" data-testid="reset" class="action">Try again</button>
+    </section>
+  </main>
+  <script>
+    const get = id => document.getElementById(id);
+    const standard = get("standard-delivery");
+    const express = get("express-delivery");
+    function choose(priority) {
+      standard.setAttribute("aria-pressed", !priority);
+      express.setAttribute("aria-pressed", priority);
+      get("total").value = priority ? "$30.00" : "$24.00";
+      get("delivery").textContent = priority ? "Express delivery" : "Standard delivery";
+    }
+    standard.onclick = () => choose(false);
+    express.onclick = () => choose(true);
+    get("place-order").onclick = () => {
+      get("paid").textContent = get("total").value;
+      get("checkout").hidden = true;
+      get("confirmation").hidden = false;
+      get("receipt").focus();
+    };
+    get("reset").onclick = () => {
+      choose(false);
+      get("confirmation").hidden = true;
+      get("checkout").hidden = false;
+      standard.focus();
+    };
+    choose(false);
+  </script>
+</body>
+</html>

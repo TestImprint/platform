@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createCaptureApp, captureGuide } from './capture-support.mjs';
+
+const fixture = createServer((_request, response) => {
+  response.setHeader('Content-Type','text/html');
+  response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Documentation demo checkout</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f7;color:#173044;font:18px Arial,sans-serif}main{width:920px;margin:36px auto;padding:32px;background:white;border:1px solid #d5e1e9;border-radius:18px}small{letter-spacing:2px;color:#537180}h1{font-size:32px;margin:20px 0 12px}p{line-height:1.6;color:#536b7c}.order{display:flex;justify-content:space-between;padding:24px 0;border-top:1px solid #dce5eb;border-bottom:1px solid #dce5eb;margin:24px 0}button{font-size:18px;font-weight:bold;background:#087f9a;color:white;border:0;border-radius:10px;padding:16px 24px;cursor:pointer}#receipt{padding:20px 24px;background:#eef6f9;border-left:4px solid #89baca;margin-top:24px;border-radius:6px}#receipt[data-complete]{background:#e8f8ef;border-color:#209266;color:#166642}footer{margin-top:24px;font-size:14px;color:#748896}</style></head><body><main><small>DOCUMENTATION DEMO · STOREFRONT</small><h1>Review your test order</h1><p>This local sample application is used to demonstrate recording and assertions.</p><div class="order"><strong>Sample notebook × 1</strong><strong>$12.00</strong></div><button id="confirm" onclick="document.getElementById('receipt').textContent='Order confirmed';document.getElementById('receipt').setAttribute('data-complete','true')">Place test order</button><div id="receipt" aria-live="polite">Ready to place a test order</div><footer>Fictional order. No payment, account or external service is involved.</footer></main></body></html>`);
+});
+await new Promise(done => fixture.listen(0,'127.0.0.1',done));
+const target = `http://127.0.0.1:${fixture.address().port}/checkout`;
+const app = await createCaptureApp({key:'core'}), {page,prisma,user,workspace,origin} = app;
+const errors=[];page.on('pageerror',error=>errors.push(error.message));
+try {
+  await page.setViewportSize({width:1440,height:1600});
+  const probe = await app.browser.newPage({viewport:{width:1280,height:720}});await probe.goto(target);
+  const button = await probe.locator('#confirm').boundingBox();await probe.close();
+  await page.goto(origin+'/dashboard/cloud-recorder');
+  await page.getByPlaceholder('https://example.com',{exact:true}).fill(target);
+  await page.getByRole('button',{name:'Start recording',exact:true}).click();
+  await page.getByRole('tab',{name:'main',exact:true}).waitFor();
+  await page.getByText('navigate',{exact:true}).first().waitFor();
+  const canvas = page.locator('canvas');await canvas.waitFor();
+  const canvasBox=await canvas.boundingBox();
+  await page.getByLabel('Cloud browser keyboard input',{exact:true}).click({position:{x:(button.x+button.width/2)*canvasBox.width/1280,y:(button.y+button.height/2)*canvasBox.height/720}});
+  await page.getByText('#confirm',{exact:true}).first().waitFor();
+  await page.getByPlaceholder('Flow name…',{exact:true}).fill('Checkout confirmation');
+  // Waiting for a decoded green receipt ensures the screenshot contains the actual streamed result.
+  await page.waitForFunction(()=>{const canvas=document.querySelector('canvas');if(!canvas)return false;const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let green=0;for(let i=0;i<data.length;i+=32)if(data[i+1]>data[i]+8&&data[i+1]>data[i+2]&&data[i+1]>120)green++;return green>100;});
+  const recordingPanel=page.locator('main > div').first();
+  await captureGuide(page,{file:'record-browser-flow.png',target:recordingPanel,callouts:[{locator:page.getByPlaceholder('https://example.com',{exact:true}),number:1,offset:[-23,-1]},{locator:canvas,number:2,position:'top-right'},{locator:page.getByText('#confirm',{exact:true}).first(),number:3,position:'top-right',offset:[24,8]},{locator:page.getByRole('button',{name:'Save Flow',exact:true}),number:4,position:'top-right'}]});
+  await page.getByRole('button',{name:'Stop recording',exact:true}).click();
+  const savedResponse=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/api/flows');
+  await page.getByRole('button',{name:'Save Flow',exact:true}).click();const saved=await savedResponse;assert.equal(saved.status(),201,await saved.text());const flow=await saved.json();
+  const current=await prisma.flow.findUniqueOrThrow({where:{id:flow.id}}),steps=JSON.parse(current.steps);
+  assert(steps.some(step=>step.selector==='#confirm'));
+  steps.push({id:'confirm-order-result',action:'assert',selector:'#receipt',assertion_type:'text_equals',value:'Order confirmed',tag_name:'div',timestamp:0,url:target,source:'web'});
+  const patch=await app.request(`/api/flows/${flow.id}`,'PATCH',{steps});assert(patch.ok,await patch.text());
+  const environment=await prisma.environment.create({data:{workspaceId:workspace.id,name:'documentation-demo',label:'Demo storefront',baseUrl:target}});
+  await page.goto(origin+`/dashboard/flows/${flow.id}`);await page.getByRole('button',{name:'Run flow',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Run flow',exact:true});
+  await dialog.getByLabel('Environment',{exact:true}).selectOption(environment.id);
+  await captureGuide(page,{file:'flow-run-setup.png',target:dialog,callouts:[{locator:dialog.getByLabel('Environment',{exact:true}),number:1},{locator:dialog.getByLabel('Target type',{exact:true}),number:2},{locator:dialog.getByLabel('Browser & runner',{exact:true}),number:3},{locator:dialog.getByRole('button',{name:'Start run',exact:true}),number:4,position:'top-right'}]});
+  const runResponse=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`/api/flows/${flow.id}/run`);
+  await dialog.getByRole('button',{name:'Start run',exact:true}).click();const response=await runResponse;assert.equal(response.status(),201,await response.text());const launched=await response.json();
+  const runId=launched.runId||launched.id;
+  const {claimNextRun}=await import('../../src/server/run-queue.ts'),{spawnFleetWorker}=await import('../../src/server/platform-fleet.ts');
+  const claim=await claimNextRun(prisma,runId);assert(claim,'Actual demo execution must claim its frozen run.');
+  const worker=await spawnFleetWorker(claim);const timer=setTimeout(()=>worker.kill('SIGKILL'),90000);const code=await new Promise((done,reject)=>{worker.once('exit',done);worker.once('error',reject);});clearTimeout(timer);assert.equal(code,0);
+  const executed=await prisma.run.findUniqueOrThrow({where:{id:runId}});assert.equal(executed.status,'passed');
+  await page.goto(origin+`/dashboard/runs/${runId}`);
+  const explorer=page.getByRole('region',{name:'Snapshot Explorer',exact:true});await explorer.waitFor();await explorer.getByRole('button',{name:`Step ${steps.findIndex(step=>step.selector==='#confirm')+1} after snapshot`,exact:true}).click();
+  await explorer.getByLabel('Find a captured element',{exact:true}).fill('#receipt');
+  await explorer.getByRole('list',{name:'Captured element tree',exact:true}).getByRole('button',{name:/#receipt/}).first().click();
+  await page.setViewportSize({width:1840,height:1200});
+  await explorer.scrollIntoViewIfNeeded();
+  await explorer.getByRole('region',{name:'Snapshot canvas',exact:true}).evaluate(element=>{element.scrollTop=0;element.scrollLeft=0;});
+  await page.frameLocator('iframe[title="Captured DOM preview"]').getByText('Order confirmed',{exact:true}).waitFor();
+  await captureGuide(page,{file:'snapshot-explorer.png',target:explorer,callouts:[{locator:explorer.getByRole('button',{name:`Step ${steps.findIndex(step=>step.selector==='#confirm')+1} after snapshot`,exact:true}),number:1},{locator:explorer.locator('iframe[title="Captured DOM preview"]'),number:2,position:'top-right'},{locator:explorer.getByLabel('Find a captured element',{exact:true}),number:3},{locator:explorer.getByRole('button',{name:'Review assertion',exact:true}),number:4,position:'top-right'}]});
+  await page.setViewportSize({width:1440,height:1600});await page.goto(origin+'/dashboard/platform?tab=health');
+  await page.getByRole('heading',{name:'Know what is ready',exact:true}).waitFor();await page.getByText('Checks healthy',{exact:true}).waitFor();
+  await captureGuide(page,{file:'platform-health.png',target:page.locator('main > div').last(),callouts:[{locator:page.getByRole('tablist',{name:'Platform workspaces',exact:true}),number:1},{locator:page.getByText('Checks healthy',{exact:true}),number:2},{locator:page.getByRole('heading',{name:'Database',exact:true}),number:3},{locator:page.getByRole('button',{name:'Reconcile expired run claims',exact:true}),number:4}]});
+  assert.deepEqual(errors,[]);
+  console.log('Core documentation screenshots captured from a real recording, saved flow, executed assertion, retained snapshots and live demo health checks.');
+} finally {await app.cleanup();fixture.closeAllConnections();await new Promise(done=>fixture.close(done));}

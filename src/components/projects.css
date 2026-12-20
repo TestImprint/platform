@@ -1,0 +1,87 @@
+.project-picker .sidebar-switch {
+  justify-content: center;
+  color: var(--workspace-text);
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+}
+.project-picker svg { color: var(--workspace-accent); flex-shrink: 0; }
+.project-picker .project-popover { width: min(288px, calc(100vw - 28px)); padding: 8px; max-height: min(420px, 60dvh); }
+.project-popover input { width: 100%; margin-bottom: 5px; }
+.project-popover :is(button, a) {
+  display: grid;
+  width: 100%;
+  padding: 9px 10px;
+  text-align: left;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--workspace-text);
+  overflow-wrap: anywhere;
+}
+.project-popover :is(button, a):hover { background: var(--workspace-hover); }
+.project-popover button[aria-pressed=true] { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+.project-popover small { color: var(--workspace-muted); }
+.project-popover hr { margin: 6px; border-color: var(--workspace-border); }
+.project-select {
+  padding: 7px 10px;
+  max-width: min(16rem, 100%);
+  min-width: 0;
+  color: var(--workspace-text);
+  background: var(--workspace-panel);
+  border: 1px solid var(--workspace-border);
+  border-radius: 7px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.project-toast {
+  display: flex;
+  gap: 1rem;
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 16px;
+  font-size: 14px;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  z-index: 90;
+  color: var(--workspace-text);
+  background: var(--workspace-panel);
+  border: 1px solid var(--workspace-border);
+  border-radius: 9px;
+  box-shadow: 0 6px 26px #0003;
+}
+.project-scope, .project-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--workspace-muted);
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+}
+.project-scope { margin: 0 auto 14px; max-width: 1500px; border-bottom: 1px solid var(--workspace-border); }
+.project-scope :is(button, strong), .project-controls strong { color: var(--workspace-accent); }
+.project-scope button { margin-left: auto; }
+.project-scope button:hover { text-decoration: underline; }
+.project-checkbox { width: 15px; height: 15px; flex-shrink: 0; vertical-align: middle; accent-color: var(--workspace-accent); cursor: pointer; }
+.project-controls label { display: inline-flex; align-items: center; gap: 9px; }
+.project-badge {
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 500;
+  background: var(--workspace-accent-soft);
+  color: var(--workspace-accent);
+  padding: 0 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  max-width: min(160px,100%);
+  text-overflow: ellipsis;
+}
+.project-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.project-row > :not(input) { flex: 1; min-width: 0; }
+.project-popover :focus-visible, .project-select:focus-visible, .project-checkbox:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 1px; }

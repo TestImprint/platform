@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { PNG } from "pngjs";
+
+const directory = await mkdtemp(join(tmpdir(), "testimprint-studio-test-"));
+Object.assign(process.env, { DATABASE_URL: `file:${join(directory, "test.db")}`, AUTH_SECRET: "isolated-studio-auth-secret-longer-than-thirty-two", ENVIRONMENT_SECRET_KEY: "isolated-studio-secret-key-longer-than-thirty-two", MOBILE_APP_DIR: join(directory, "apps"), NODE_ENV: "test", RUN_QUEUE_WORKER_DISABLED: "1", SUITE_SCHEDULER_DISABLED: "1", HEALTH_TICK_DISABLED: "1" });
+await writeFile(join(directory, "test.db"), "");
+const migration = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env: process.env, encoding: "utf8" }); assert.equal(migration.status, 0, migration.stderr || migration.stdout);
+const { prisma } = await import("../src/server/db.ts");
+const { createApp } = await import("../src/server/app.ts");
+const { createSessionToken } = await import("../src/server/auth.ts");
+const { hashOpaqueToken } = await import("../src/server/connector-auth.ts");
+const { encryptSecret } = await import("../src/server/secret-crypto.ts");
+const { executeStudioJob, redactStudioSource } = await import("../src/lib/mobile/studio-driver.ts");
+const { collectDeviceSetup } = await import("../src/lib/mobile/setup-diagnostics.ts");
+const { openStudio, enqueueStudio, pumpCloudStudio, reconcileStudioSessions } = await import("../src/server/device-studio.ts");
+const { expireMobileLeases } = await import("../src/server/device-lab.ts");
+const app = createApp();
+const png = new PNG({ width: 390, height: 844 }); png.data.fill(180); const image = PNG.sync.write(png).toString("base64");
+let taps = 0, deletes = 0, secretValue = "", secureInput = false;
+const paths = [];
+const mockAppium = async (input, init = {}) => {
+  const url = new URL(String(input)), method = init.method || "GET"; paths.push(`${method} ${url.origin}${url.pathname}`);
+  let value;
+  if (method === "POST" && url.pathname.endsWith("/session")) value = { sessionId: "mock-studio-session", capabilities: { platformName: "Android", "appium:platformVersion": "15", "appium:udid": "fixture-device", "appium:deviceName": "Fixture phone" } };
+  else if (url.pathname.endsWith("/source")) value = `<hierarchy><android.widget.Button resource-id="com.example:id/submit" content-desc="Submit order" text="Submit" bounds="[20,40][300,100]"/><android.widget.EditText resource-id="com.example:id/password" password="${secureInput}" text="${secretValue}" value="${secretValue}" bounds="[20,120][300,180]"/></hierarchy>`;
+  else if (url.pathname.endsWith("/window/rect")) value = { width: 390, height: 844 };
+  else if (url.pathname.endsWith("/screenshot")) value = image;
+  else if (url.pathname.endsWith("/orientation")) value = "PORTRAIT";
+  else if (url.pathname.endsWith("/context")) value = "NATIVE_APP";
+  else if (url.pathname.endsWith("/element")) value = { "element-6066-11e4-a52e-4f735466cecf": "element-one" };
+  else if (url.pathname.endsWith("/attribute/password")) value = String(secureInput);
+  else if (url.pathname.endsWith("/name")) value = secureInput ? "android.widget.EditText" : "android.widget.Button";
+  else if (url.pathname.endsWith("/click")) { taps++; value = null; }
+  else if (url.pathname.endsWith("/value")) { secretValue = JSON.parse(init.body).text; value = null; }
+  else if (method === "DELETE" && /\/session\/mock-studio-session$/.test(url.pathname)) { deletes++; value = null; }
+  else value = null;
+  return new Response(JSON.stringify({ value }), { headers: { "Content-Type": "application/json" } });
+};
+try {
+  assert(!redactStudioSource('<node password="true" text="preexisting-password" value="preexisting-password"/>').includes("preexisting-password"));
+  assert(!redactStudioSource('<node text="a&amp;b"/>', ["a&b"]).includes("a&amp;b"));
+  const owner = await prisma.user.create({ data: { email: "owner@studio.test", password: "unused", workspace: "Studio" } });
+  const viewer = await prisma.user.create({ data: { email: "viewer@studio.test", password: "unused", workspace: "Studio" } });
+  const editor = await prisma.user.create({ data: { email: "editor@studio.test", password: "unused", workspace: "Studio" } });
+  const workspace = await prisma.workspace.create({ data: { name: "Studio", slug: "studio", ownerId: owner.id } });
+  const foreign = await prisma.workspace.create({ data: { name: "Foreign", slug: "foreign", ownerId: owner.id } });
+  await prisma.workspaceMember.createMany({ data: [{ workspaceId: workspace.id, userId: owner.id, role: "owner" }, { workspaceId: workspace.id, userId: viewer.id, role: "viewer" }, { workspaceId: workspace.id, userId: editor.id, role: "editor" }, { workspaceId: foreign.id, userId: owner.id, role: "owner" }] });
+  const ownerToken = await createSessionToken(owner.id, workspace.id), viewerToken = await createSessionToken(viewer.id, workspace.id), editorToken = await createSessionToken(editor.id, workspace.id), foreignToken = await createSessionToken(owner.id, foreign.id);
+  const connectorToken = "isolated-studio-connector-token-123", wrongConnector = "isolated-studio-other-connector-123";
+  const location = await prisma.privateLocation.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "Studio host", enrollmentTokenHash: "unused", connectorTokenHash: hashOpaqueToken(connectorToken), status: "online", lastSeenAt: new Date() } });
+  await prisma.privateLocation.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "Other host", enrollmentTokenHash: "unused", connectorTokenHash: hashOpaqueToken(wrongConnector), status: "online", lastSeenAt: new Date() } });
+  const provider = await prisma.mobileProvider.create({ data: { workspaceId: workspace.id, name: "Fixture Appium", provider: "appium", privateLocationId: location.id, enabled: true, config: JSON.stringify({ serverUrl: "http://127.0.0.1:4723" }), encryptedCredentials: encryptSecret(JSON.stringify({ username: "fixture-user", accessKey: "fixture-access-secret" })) } });
+  const device = await prisma.mobileDevice.create({ data: { workspaceId: workspace.id, privateLocationId: location.id, providerId: provider.id, name: "Fixture phone", platform: "android", kind: "physical", driver: "appium", udid: "fixture-device", platformVersion: "15", capabilities: JSON.stringify({ web: true, native: true, browsers: ["Chrome"] }), status: "available", lastSeenAt: new Date() } });
+  const build = await prisma.mobileAppBuild.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "Installed fixture", platform: "android", appPackage: "com.example" } });
+  async function request(path, method = "GET", body, bearer = ownerToken) { const response = await app.request(path, { method, headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }); const data = response.status === 204 ? null : await response.json(); return { status: response.status, data }; }
+  const base = "/api/device-lab/studio", connector = "/api/connectors/studio";
+  assert.equal((await request(`${base}/setup/${location.id}`, "POST", {}, viewerToken)).status, 403);
+  assert.equal((await request(`${base}/setup/${location.id}`, "GET", undefined, foreignToken)).status, 404);
+  assert.equal((await request(`${base}/setup/${location.id}`, "POST", { providerId: provider.id })).status, 202);
+  const doctorJob = (await request(`${connector}/setup/claim`, "POST", {}, connectorToken)).data.job;
+  assert.equal(doctorJob.connection.accessKey, "fixture-access-secret");
+  assert.equal((await request(`${connector}/setup/claim`, "POST", {}, wrongConnector)).data.job, null);
+  const report = await collectDeviceSetup({ platform: "darwin", mobileEnabled: true, connection: doctorJob.connection, fetcher: async () => new Response(JSON.stringify({ value: { ready: true, build: { version: "3.fixture" } } })), command: async (program, args) => {
+    if (program === "adb" && args[0] === "devices") return "List of devices attached\nunauthorized-fixture unauthorized\n";
+    if (program === "adb") return "Android Debug Bridge version fixture";
+    if (program === "xcode-select") return "/Applications/Xcode.app/Contents/Developer";
+    if (program === "xcrun" && args[0] === "xcodebuild") return "Xcode fixture";
+    if (program === "xcrun" && args[0] === "devicectl") return JSON.stringify({ result: { devices: [{ deviceProperties: { name: "Offline iPhone", developerModeStatus: "disabled" }, connectionProperties: { pairingState: "paired", tunnelState: "unavailable" } }] } });
+    if (program === "xcrun" && args[0] === "simctl") return JSON.stringify({ devices: {} });
+    if (program === "appium" && args[0] === "driver") return JSON.stringify({ xcuitest: {}, uiautomator2: {} });
+    if (program === "appium") return "3.fixture";
+    throw new Error("Unexpected diagnostic command");
+  } });
+  assert.equal(report.verifiedSession, false); assert.equal(report.checks.find((check) => check.key === "Android trust").status, "failed"); assert.equal(report.checks.find((check) => check.key === "iPhone trust and Developer Mode").status, "warning"); assert.equal(report.checks.find((check) => check.key === "WebDriverAgent session").status, "not_checked");
+  assert.equal((await request(`${connector}/setup/${doctorJob.id}/complete`, "POST", { claimToken: doctorJob.claimToken, report }, connectorToken)).status, 200);
+  const publicReport = await request(`${base}/setup/${location.id}`); assert.equal(publicReport.data.pending, false); assert(!JSON.stringify(publicReport).includes("fixture-access-secret"));
+  const openBody = { deviceId: device.id, mode: "native", appBuildId: build.id, minutes: 15, requestId: "isolated-open-request" };
+  assert.equal((await request(`${base}/sessions`, "POST", openBody, viewerToken)).status, 403);
+  const opened = await request(`${base}/sessions`, "POST", openBody); assert.equal(opened.status, 201, JSON.stringify(opened.data)); const sessionId = opened.data.session.id;
+  const duplicateOpen = await request(`${base}/sessions`, "POST", openBody); assert.equal(duplicateOpen.data.session.id, sessionId); assert.equal(await prisma.deviceSession.count({ where: { kind: "studio" } }), 1);
+  assert.equal((await request(`${base}/sessions/${sessionId}`, "GET", undefined, foreignToken)).status, 404);
+  assert.equal((await request(`${base}/sessions/${sessionId}/commands`, "POST", { type: "snapshot", requestId: "viewer-command" }, viewerToken)).status, 403);
+  assert.equal((await request(`${base}/sessions/${sessionId}/commands`, "POST", { type: "snapshot", requestId: "editor-command" }, editorToken)).status, 403);
+  const generic = await request("/api/device-lab/sessions"); assert(!JSON.stringify(generic).includes("studioState")); assert(!JSON.stringify(generic).includes("studioTarget"));
+  assert.equal((await request(`${connector}/claim`, "POST", {}, wrongConnector)).data.job, null);
+  async function perform() { const claimed = await request(`${connector}/claim`, "POST", {}, connectorToken); assert.equal(claimed.status, 200, JSON.stringify(claimed)); const job = claimed.data.job; assert(job); const result = await executeStudioJob(job, { fetcher: mockAppium }); const completion = await request(`${connector}/commands/${job.commandId}/complete`, "POST", { claimToken: job.claimToken, sessionToken: job.sessionToken, result }, connectorToken); assert.equal(completion.status, 200, JSON.stringify(completion)); return { job, result }; }
+  const started = await perform(); assert(started.result.snapshot.screenshot); assert.equal((await request(`${base}/sessions/${sessionId}`)).data.session.state.phase, "active");
+  assert.equal((await request(`${connector}/commands/${started.job.commandId}/complete`, "POST", { claimToken: started.job.claimToken, sessionToken: "wrong-session-token-with-valid-length", result: started.result }, connectorToken)).status, 409);
+  assert.equal((await request(`${connector}/commands/${started.job.commandId}/complete`, "POST", { claimToken: started.job.claimToken, sessionToken: started.job.sessionToken, result: started.result }, connectorToken)).data.duplicate, true);
+  const tap = { type: "action", requestId: "duplicate-action-request", action: { type: "mobile", mobile: { command: "tap", selector: { using: "id", value: "com.example:id/submit" } } } };
+  const firstTap = await request(`${base}/sessions/${sessionId}/commands`, "POST", tap), secondTap = await request(`${base}/sessions/${sessionId}/commands`, "POST", tap); assert.equal(firstTap.data.command.id, secondTap.data.command.id); await perform(); assert.equal(taps, 1);
+  secureInput = true;
+  const sensitive = { type: "action", requestId: "sensitive-type-request", action: { type: "mobile", variableName: "QA_PASSWORD", mobile: { command: "type", selector: { using: "id", value: "com.example:id/password" }, value: "never-store-this-password" } } };
+  const sensitiveQueued = await request(`${base}/sessions/${sessionId}/commands`, "POST", sensitive); assert.equal(sensitiveQueued.status, 202); assert(!(await prisma.studioCommand.findUniqueOrThrow({ where: { id: sensitiveQueued.data.command.id } })).payload.includes("never-store-this-password"));
+  const typed = await perform(); assert.equal(typed.result.sensitiveInput, true); assert(!typed.result.snapshot.screenshot); assert(!typed.result.snapshot.source.includes("never-store-this-password"));
+  const state = (await request(`${base}/sessions/${sessionId}`)).data.session.state; assert.equal(state.steps.length, 2); assert.equal(state.steps[1].mobile.value, "{{QA_PASSWORD}}"); assert(!JSON.stringify(state).includes("never-store-this-password"));
+  const saved = await request(`${base}/sessions/${sessionId}/save`, "POST", { name: "Recorded fixture" }); assert.equal(saved.status, 201); const again = await request(`${base}/sessions/${sessionId}/save`, "POST", { name: "Recorded fixture" }); assert.equal(again.data.flow.id, saved.data.flow.id);
+  const savedFlow = await prisma.flow.findUniqueOrThrow({ where: { id: saved.data.flow.id } }); assert.equal(savedFlow.source, "mobile"); assert(!savedFlow.steps.includes("never-store-this-password")); assert.equal(JSON.parse(savedFlow.steps)[0].mobile.command, "tap");
+  await request(`${base}/sessions/${sessionId}/commands`, "POST", { type: "stop", requestId: "explicit-stop-request" }); await perform(); assert.equal(deletes, 1);
+  const stopped = (await request(`${base}/sessions/${sessionId}`)).data.session; assert.equal(stopped.status, "released"); assert.equal(stopped.state.snapshot, undefined); assert.equal((await prisma.mobileDevice.findUniqueOrThrow({ where: { id: device.id } })).status, "available");
+  assert.equal((await request(`${base}/sessions/${sessionId}/save`, "POST", { name: "Recorded fixture" })).data.flow.id, saved.data.flow.id, "save idempotency survives close");
+  const lost = await request(`${base}/sessions`, "POST", { ...openBody, requestId: "lost-worker-session" }); const lostId = lost.data.session.id; const lostCommand = (await request(`${connector}/claim`, "POST", {}, connectorToken)).data.job;
+  const past = new Date(Date.now() - 1000); await prisma.deviceSession.update({ where: { id: lostId }, data: { expiresAt: past } }); await prisma.mobileDevice.update({ where: { id: device.id }, data: { leaseExpiresAt: past } });
+  await expireMobileLeases(); const quarantined = await prisma.mobileDevice.findUniqueOrThrow({ where: { id: device.id } }); assert.equal(quarantined.enabled, false); assert.equal(quarantined.status, "offline");
+  assert.equal((await request(`${connector}/commands/${lostCommand.commandId}/complete`, "POST", { claimToken: lostCommand.claimToken, sessionToken: lostCommand.sessionToken, result: {} }, connectorToken)).status, 409); assert.equal((await request(`${connector}/claim`, "POST", {}, connectorToken)).data.job, null);
+  // Cloud transport uses the same durable protocol and an allowlisted endpoint.
+  secureInput = false; secretValue = "";
+  const cloudProvider = await prisma.mobileProvider.create({ data: { workspaceId: workspace.id, name: "Cloud fixture", provider: "browserstack", enabled: true, config: "{}", encryptedCredentials: encryptSecret(JSON.stringify({ username: "cloud-user", accessKey: "cloud-secret" })) } });
+  const cloud = await prisma.mobileDevice.create({ data: { workspaceId: workspace.id, providerId: cloudProvider.id, name: "Cloud phone", platform: "android", kind: "cloud", driver: "appium", platformVersion: "15", udid: "fixture-device", capabilities: JSON.stringify({ web: true, native: true, browsers: ["Chrome"] }), status: "available", lastSeenAt: new Date() } });
+  const cloudApp = await prisma.mobileAppBuild.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "Remote fixture", platform: "android", remoteRef: "bs://fixture", appPackage: "com.example" } });
+  const cloudSession = await openStudio(workspace.id, owner.id, { deviceId: cloud.id, mode: "native", appBuildId: cloudApp.id, minutes: 15, requestId: "isolated-cloud-request" });
+  await pumpCloudStudio(cloudSession.id, mockAppium); assert.equal((await prisma.deviceSession.findUniqueOrThrow({ where: { id: cloudSession.id } })).status, "active"); assert(paths.some((path) => path.includes("https://hub-cloud.browserstack.com/wd/hub/session")));
+  await enqueueStudio(workspace.id, owner.id, "owner", cloudSession.id, "stop", "cloud-stop-request"); await pumpCloudStudio(cloudSession.id, mockAppium); assert.equal((await prisma.mobileDevice.findUniqueOrThrow({ where: { id: cloud.id } })).status, "available");
+  const deletesBeforeFailure = deletes;
+  const orientationFailure = await executeStudioJob({ ...started.job, type: "stop", driverState: { ...started.result.driverState, originalOrientation: "PORTRAIT" } }, { fetcher: async (input, init = {}) => init.method === "POST" && String(input).endsWith("/orientation") ? new Response(JSON.stringify({ value: { error: "unknown error", message: "orientation restoration failed" } }), { status: 500 }) : mockAppium(input, init) });
+  assert.equal(orientationFailure.cleanupRequired, true); assert.equal(deletes, deletesBeforeFailure + 1, "orientation failure must not skip driver deletion");
+  const credentialEcho = await executeStudioJob({ ...started.job, type: "snapshot", driverState: started.result.driverState }, { fetcher: async () => new Response(JSON.stringify({ value: { error: "unknown error", message: "fixture-access-secret was echoed by provider" } }), { status: 500 }) });
+  assert(!credentialEcho.error.includes("fixture-access-secret"), "transport secrets must be redacted from public Studio errors");
+  await reconcileStudioSessions();
+  console.log("Device Studio passed: actual protocol mock session/screen/source/actions/stop, encrypted commands and auto-sensitive recording, save idempotency, exclusive leases, workspace/role/connector fencing, stale completion rejection, expiry quarantine, truthful setup diagnostics and allowlisted cloud transport. No live hardware/provider calls.");
+} finally { await prisma.$disconnect(); await rm(directory, { recursive: true, force: true }); }

@@ -1,0 +1,106 @@
+.first-test {
+  container: first-test / inline-size;
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  background: var(--workspace-panel);
+  color: var(--workspace-text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.first-test button:enabled { cursor: pointer }
+.first-test button:disabled { cursor: not-allowed; opacity: .52 }
+.first-test-bar, .first-test-toggle, .first-test-meter, .first-test-note {
+  display: flex;
+  align-items: center;
+}
+.first-test-bar { min-height: 42px; padding-right: 5px }
+.first-test-toggle {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  min-height: 42px;
+  gap: 10px;
+  padding: 4px 10px 4px 16px;
+  color: var(--workspace-muted);
+  border-radius: 9px;
+}
+.first-test-title { font-weight: 600; color: var(--workspace-text) }
+.first-test-meter { gap: 3px; margin-left: 3px }
+.first-test-meter span { width: 17px; height: 4px; border-radius: 2px; background: var(--workspace-border) }
+.first-test-meter [data-done=true] { background: var(--workspace-accent) }
+.first-test-count, .first-test-demo { font-size: 12px; font-variant-numeric: tabular-nums }
+.first-test-demo { color: var(--color-amber-400); padding-left: 10px; border-left: 1px solid var(--workspace-border) }
+.first-test-toggle svg { margin-left: auto; flex-shrink: 0 }
+.first-test-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
+.first-test-toggle:hover :is(.first-test-title, svg) { color: var(--workspace-accent) }
+.first-test-dismiss { display: grid; place-items: center; width: 34px; height: 34px; color: var(--workspace-muted); border-radius: 6px }
+.first-test-dismiss:hover { color: var(--workspace-text); background: var(--workspace-hover) }
+
+#first-test-steps { border-top: 1px solid var(--workspace-border); padding: 18px 20px 0 }
+.first-test h2 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; line-height: 1.3 }
+.first-test ol { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 18px 0 }
+.first-test li {
+  display: grid;
+  grid-template-columns: 24px minmax(0,1fr);
+  grid-template-rows: 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 0 18px;
+}
+.first-test li:first-child { padding-left: 0 }
+.first-test li:last-child { padding-right: 0 }
+.first-test li + li { border-left: 1px solid var(--workspace-border) }
+.first-test-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--workspace-muted);
+  background: var(--workspace-hover);
+  border-radius: 50%;
+  font-weight: 650;
+  font-size: 12px;
+}
+.first-test [data-next=true] .first-test-number { color: var(--workspace-accent); background: var(--workspace-accent-soft) }
+.first-test [data-done=true] .first-test-number { color: var(--color-emerald-400) }
+.first-test h3 { font-weight: 600; line-height: 24px; font-size: 14px }
+.first-test p { font-size: 13px; color: var(--workspace-muted) }
+.first-test li p { margin-top: 3px }
+.first-test-action {
+  grid-column: 2;
+  justify-self: start;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--workspace-border);
+  font-weight: 550;
+}
+.first-test-action:enabled:hover { background: var(--workspace-hover) }
+.first-test [data-next=true] .first-test-action:enabled {
+  background: var(--workspace-accent);
+  color: var(--workspace-accent-ink);
+  border-color: transparent;
+}
+.first-test [data-next=true] .first-test-action:enabled:hover { background: color-mix(in srgb, var(--workspace-accent) 88%, var(--workspace-text)) }
+.first-test-note { flex-wrap: wrap; gap: 10px 20px; padding: 13px 0; border-top: 1px solid var(--workspace-border) }
+.first-test-note > :first-child { flex: 1 1 320px; min-width: 0 }
+.first-test-note strong { color: var(--color-amber-400) }
+.first-test-note a { color: var(--workspace-accent); font-weight: 600 }
+.first-test-note a:hover { text-decoration: underline }
+.first-test > p { padding: 0 16px 12px }
+.first-test > [role=alert] { color: var(--color-rose-400) }
+
+@container first-test (width < 710px) {
+  #first-test-steps { padding: 14px 14px 0 }
+  .first-test ol { grid-template-columns: minmax(0,1fr); padding: 5px 0 0 }
+  .first-test li { padding: 13px 0; row-gap: 8px }
+  .first-test li + li { border-left: 0; border-top: 1px solid var(--workspace-border) }
+}
+@container first-test (width < 465px) {
+  .first-test-wide, .first-test-meter { display: none }
+  .first-test-toggle { padding-inline: 10px 6px; gap: 7px }
+  .first-test-demo { padding-left: 7px }
+  .first-test h2 { font-size: 16px }
+  .first-test-action { min-height: 38px }
+}

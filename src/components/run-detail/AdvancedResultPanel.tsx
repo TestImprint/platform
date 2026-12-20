@@ -1,0 +1,6 @@
+import type { AdvancedResult } from "@/lib/runner/advanced-types";
+export default function AdvancedResultPanel({ value }: { value: string }) {
+  let result: AdvancedResult;
+  try { result = JSON.parse(value); } catch { return <p className="mt-3 text-xs text-amber-200">Advanced execution evidence could not be decoded.</p>; }
+  return <details className="mt-4 rounded-xl border border-cyan-400/15 bg-cyan-400/[.025] p-4"><summary className="cursor-pointer text-xs text-cyan-200">{result.kind} · {result.entries?.length || 0} child actions · {result.status}</summary><ol className="mt-3 divide-y divide-white/5">{result.entries?.map((entry, index) => <li key={`${entry.path}:${index}`} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs"><span className="min-w-0 break-all text-slate-300">{entry.actor && `${entry.actor} · `}{entry.path} · {entry.action}</span><span className={entry.status === "failed" ? "text-rose-300" : "text-emerald-300"}>{entry.status} · {entry.durationMs}ms</span>{entry.error && <p className="w-full break-all text-rose-300">{entry.error}</p>}</li>)}</ol>{result.details && <pre className="mt-3 max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-5 text-slate-400">{JSON.stringify(result.details, null, 2)}</pre>}</details>;
+}

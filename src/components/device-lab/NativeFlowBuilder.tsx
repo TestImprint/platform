@@ -1,0 +1,20 @@
+import { useDraftProject, ProjectSelect } from "@/components/Projects";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { fetchJson } from "@/lib/fetch-json";
+import { NativeStepEditor, defaultMobileStep } from "../flow-detail/NativeStepEditor";
+import type { FlowStep } from "@/lib/runner/types";
+import { validateMobileStep } from "@/lib/mobile/validation";
+import { labInput } from "./MobileTargetPicker";
+
+function newNativeStep(): FlowStep { return { id: crypto.randomUUID(), action: "mobile", mobile: defaultMobileStep(), selector: "", tag_name: "", text_content: "", timestamp: Date.now(), url: "", source: "mobile" }; }
+export default function NativeFlowBuilder({ editable }: { editable: boolean }) {
+  const [projectId, setProjectId] = useDraftProject();
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState<FlowStep[]>([newNativeStep()]);
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const create = useMutation({ mutationFn: () => { steps.forEach(validateMobileStep); return fetchJson<{ id: string }>("/api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), projectId, source: "mobile", steps }) }); }, onSuccess: async (flow) => { await client.invalidateQueries({ queryKey: ["flows"] }); await navigate({ to: "/dashboard/flows/$id", params: { id: flow.id } }); } });
+  return <section className="ex-box"><div className="max-w-2xl"><h2 className="font-display text-2xl font-semibold text-white">Create a mobile flow</h2><p className="mt-2 text-sm leading-6 text-slate-400">Add gestures, app actions and assertions. Choose a device and app build at run time.</p></div><form onSubmit={(event) => { event.preventDefault(); create.mutate(); }} className="mt-6"><fieldset disabled={!editable || create.isPending} className="min-w-0 space-y-4"><label className="block max-w-xl space-y-2 text-xs text-slate-400"><span>Native flow name</span><input required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} placeholder="iOS / Complete checkout" className={labInput} /></label><ProjectSelect value={projectId} onChange={setProjectId} /><ol className="space-y-4">{steps.map((step, index) => <li key={step.id} className="ex-box"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-[11px] text-slate-400">STEP {String(index + 1).padStart(2, "0")}</span><div className="flex gap-3 text-xs"><button type="button" disabled={index === 0} onClick={() => setSteps((current) => { const next = [...current]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })} className="text-slate-400 disabled:opacity-30" aria-label={`Move native step ${index + 1} up`}>Move up</button><button type="button" disabled={steps.length === 1} onClick={() => setSteps((current) => current.filter((_, position) => position !== index))} className="text-rose-300 disabled:opacity-30" aria-label={`Remove native step ${index + 1}`}>Remove</button></div></div><NativeStepEditor mobile={step.mobile ?? defaultMobileStep()} onChange={(mobile) => setSteps((current) => current.map((entry, position) => position === index ? { ...entry, mobile } : entry))} /></li>)}</ol><div className="flex flex-wrap items-center gap-3"><button type="button" onClick={() => setSteps((current) => [...current, newNativeStep()])} className="rounded-lg border border-white/15 px-4 py-2.5 text-xs font-medium text-slate-300">+ Add native step</button><button type="submit" disabled={!name.trim() || steps.length === 0 || create.isPending} className="ex-button ex-primary">{create.isPending ? "Creating…" : "Create native flow"}</button></div></fieldset>{!editable && <p className="mt-4 text-xs text-slate-400">Creating native flows requires permission to edit flows.</p>}{create.error && <p role="alert" className="mt-4 text-sm text-rose-300">{create.error.message}</p>}</form></section>;
+}
