@@ -125,6 +125,7 @@
     "test:quality-lab:pest": "node --import tsx test/quality-lab-pest.mjs",
     "test:quality-lab:zap": "node --import tsx test/quality-lab-zap.mjs",
     "test:quality-lab:zap-active-real": "node test/quality-lab-zap-active-real.mjs",
+    "test:quality-lab:zap-active-e2e": "node --import tsx test/quality-lab-zap-active-e2e.mjs",
     "test:ui:quality-lab": "node --import tsx test/quality-lab-ui.mjs",
     "test:ui:platform-ops": "node --import tsx test/platform-ops-ui.mjs",
     "test:ui:platform": "node --import tsx test/platform-workbench-ui.mjs",
