@@ -67,6 +67,14 @@ try {
   const leased = await db.run.create({ data: { ...data, workerClaimToken: "held", workerLeaseExpiresAt: new Date(Date.now() + 60_000) } });
   await checkIdlePoll();
   await db.run.delete({ where: { id: leased.id } });
+  // The watchdog polls managed data cleanup in parallel with connector
+  // updates. An empty cleanup queue must not reserve the SQLite writer.
+  const { claimRunDataCleanup } = await import("../src/server/managed-data.ts");
+  queries.length = 0;
+  assert.equal(await claimRunDataCleanup(globalDb), null);
+  assert.equal(await claimRunDataCleanup(globalDb, "private-test-location"), null);
+  assert.equal(queries.length, 2);
+  assert(queries.every(sql => sql.startsWith("SELECT ")));
   const policy = await getQualityPolicy(workspace.id);
   await db.qualityPolicy.update({ where: { workspaceId: workspace.id }, data: { retryLimit: 3 } });
   queries.length = 0;

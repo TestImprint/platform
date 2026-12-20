@@ -159,9 +159,17 @@ async function finishCleanup(tx: Prisma.TransactionClient, lease: RunDataLease, 
 }
 export async function finishRunDataCleanup(tx: Prisma.TransactionClient, runId: string, token: string, result: { ok: boolean; error?: string }): Promise<boolean> { const lease = await ownedLease(tx, runId, token); return finishCleanup(tx, lease, result.ok, result.error); }
 export async function claimRunDataCleanup(client: PrismaClient = prisma, privateLocationId?: string) {
-  const now = new Date(), claimToken = randomUUID(), expires = new Date(now.getTime() + 5 * 60_000);
+  const now = new Date();
+  const where: Prisma.RunDataLeaseWhereInput = {
+    status: "cleanup_pending", expiresAt: { lte: now }, privateLocationId: privateLocationId || null,
+    cleanupAttempts: { lt: 5 }, OR: [{ nextCleanupAt: null }, { nextCleanupAt: { lte: now } }],
+  };
+  // Avoid a BEGIN IMMEDIATE on every idle watchdog tick and connector poll.
+  // Only the transactional recheck can select a task for execution.
+  if (!await client.runDataLease.findFirst({ where, select: { id: true } })) return null;
+  const claimToken = randomUUID(), expires = new Date(now.getTime() + 5 * 60_000);
   return client.$transaction(async (tx) => {
-    const row = await tx.runDataLease.findFirst({ where: { status: "cleanup_pending", expiresAt: { lte: now }, privateLocationId: privateLocationId || null, cleanupAttempts: { lt: 5 }, OR: [{ nextCleanupAt: null }, { nextCleanupAt: { lte: now } }] }, orderBy: { createdAt: "asc" } });
+    const row = await tx.runDataLease.findFirst({ where, orderBy: { createdAt: "asc" } });
     if (!row) return null;
     if (cleanupNeedsManualRetry(row)) { await tx.runDataLease.updateMany({ where: { id: row.id, status: "cleanup_pending" }, data: { status: "failed", lastError: "A non-idempotent cleanup outcome is uncertain. Inspect it before explicitly retrying cleanup." } }); return null; }
     const changed = await tx.runDataLease.updateMany({ where: { id: row.id, status: "cleanup_pending", cleanupClaimToken: null }, data: { status: "cleaning", cleanupClaimToken: claimToken, cleanupClaimExpiresAt: expires, cleanupAttempts: { increment: 1 } } });
