@@ -110,7 +110,7 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
       <div className="sc-actions">
         <Link to="/dashboard/releases" className="sc-button">Releases <span aria-hidden="true">→</span></Link>
         {!hosted && canManage && <Link to="/dashboard/platform" search={{ tab: "quality" }}
-          hash="security-scans" className="sc-button">Active ZAP scans <span aria-hidden="true">→</span></Link>}
+          hash="security-scans" className="sc-button">Web application scans <span aria-hidden="true">→</span></Link>}
         {(current || tab !== "Findings") && tab !== "Assessment" && assessmentButton}
         {(current || tab !== "Findings") && tab !== "Import" && importButton}
       </div>

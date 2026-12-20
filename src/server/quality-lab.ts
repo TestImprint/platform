@@ -6,14 +6,15 @@ import { HTTPException } from "hono/http-exception";
 import { prisma } from "./db";
 import { appendLabEvent, createLabRecord, getLabRecord, serializeLabRecord, updateLabRecord } from "./lab-records";
 import { decryptSecret, encryptSecret } from "./secret-crypto";
-import { coverageSchema, fuzzSchema, gate, jobSchema, localizationSchema, mutationAdapterSchema, mutationFixtureSchema, mutationImportSchema, networkScanSchema, object, pairwiseSchema, upgradeSchema, zapImportSchema, zapSchema, type QualityJobKind } from "../lib/quality-lab/types";
+import { coverageSchema, fuzzSchema, gate, jobSchema, localizationSchema, mutationAdapterSchema, mutationFixtureSchema, mutationImportSchema, networkScanSchema, object, pairwiseSchema, upgradeSchema, zapActiveSchema, zapImportSchema, zapSchema, type QualityJobKind } from "../lib/quality-lab/types";
 import { generatePairwise } from "../lib/quality-lab/pairwise";
 import { parseMutationReport, parseSourceCoverage, parseZapReport } from "../lib/quality-lab/reports";
 import { executeFuzz, validateFuzzPlan, type FuzzPlan } from "../lib/quality-lab/fuzz";
-import { executeLocalization, executeMutationAdapter, executeMutationFixture, executeUpgrade, executeZap, qualityEngineCapabilities, qualityEngineConfigHash, mutationProjectAllowed, zapAllowedOrigins } from "../lib/quality-lab/runtime";
+import { executeLocalization, executeMutationAdapter, executeMutationFixture, executeUpgrade, executeZap, executeZapActive, qualityEngineCapabilities, qualityEngineConfigHash, mutationProjectAllowed, zapActiveAllowedOrigins, zapAllowedOrigins } from "../lib/quality-lab/runtime";
 import { executeSecurityNetworkScan, getApprovedSecurityTargets, securityTargetConfigHash, type SecurityNetworkScanResult } from "../lib/security-network-scan";
 import { finalizeSecurityNetworkScanJob } from "./security-scan-report";
 import { memberAccess } from "./authorization";
+import { isHosted } from "./deployment";
 
 const PREFIX = "quality-lab-", JOB = PREFIX + "job", LEASE_MS = 45000;
 type State = { jobKind: QualityJobKind; encryptedInput: string; encryptedReproductions?: string; inputHash: string; operationId?: string; result?: unknown; reportId?: string; error?: string; startedAt?: string; finishedAt?: string; cleanupRequired?: boolean; journal?: unknown[] };
@@ -47,6 +48,38 @@ async function verifyNetworkScanApproval(workspaceId: string, actorId: string | 
         state.dispatchId !== input._dispatchId) {
       throw new HTTPException(409, { message: "Scheduled scan approval changed before execution." });
     }
+  }
+}
+
+function requireActiveZapTarget(workspaceId: string, targetUrl: string) {
+  if (isHosted()) throw new HTTPException(404, { message: "Active ZAP scans are unavailable in hosted deployments." });
+  const url = new URL(targetUrl);
+  if (url.pathname !== "/" || url.search || url.hash || url.username || url.password || !["http:", "https:"].includes(url.protocol)) {
+    throw new HTTPException(400, { message: "Active ZAP scans cover the whole approved origin; use its credential-free HTTP(S) root URL." });
+  }
+  if (!zapActiveAllowedOrigins(workspaceId).includes(url.origin)) {
+    throw new HTTPException(404, { message: "Active ZAP target is not configured for this workspace." });
+  }
+  if (!qualityEngineCapabilities(workspaceId).zapActive.configured) {
+    throw new HTTPException(409, { message: "The active ZAP engine is not configured by an administrator." });
+  }
+}
+
+async function verifyActiveZapApproval(workspaceId: string, actorId: string | null, input: Record<string, unknown>) {
+  const selected = zapActiveSchema.parse({ targetUrl: input.targetUrl, maximumRisk: input.maximumRisk,
+    authorized: input.authorized, activeAuthorized: input.activeAuthorized });
+  requireActiveZapTarget(workspaceId, selected.targetUrl);
+  if (input._workspaceId !== workspaceId || typeof input._engineConfigHash !== "string" ||
+      input._engineConfigHash !== qualityEngineConfigHash("zap-active", input)) {
+    throw new HTTPException(409, { message: "Active ZAP configuration changed after dispatch; create a fresh job." });
+  }
+  const member = actorId && await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId: actorId } },
+    select: { role: true, permissionOverrides: true },
+  });
+  const permissions = member ? memberAccess(member).permissions : [];
+  if (!permissions.includes("quality:manage") || !permissions.includes("runs:execute")) {
+    throw new HTTPException(403, { message: "Active ZAP scan creator no longer has permission to execute this scan." });
   }
 }
 
@@ -95,6 +128,12 @@ export async function createQualityLabJob(workspaceId: string, actorId: string, 
     case "zap": {
       const selected = zapSchema.parse(job.input);
       if (!zapAllowedOrigins(workspaceId).includes(new URL(selected.targetUrl).origin)) throw new HTTPException(404, { message: "ZAP target is not configured for this workspace." });
+      if (!qualityEngineCapabilities(workspaceId).zap.configured) throw new HTTPException(409, { message: "A ZAP baseline command is not configured by an administrator." });
+      input = { ...selected, _workspaceId: workspaceId }; break;
+    }
+    case "zap-active": {
+      const selected = zapActiveSchema.parse(job.input);
+      requireActiveZapTarget(workspaceId, selected.targetUrl);
       input = { ...selected, _workspaceId: workspaceId }; break;
     }
     case "network-scan": {
@@ -124,13 +163,13 @@ export async function createQualityLabJob(workspaceId: string, actorId: string, 
       break;
     }
   }
-  if (["mutation-adapter", "zap"].includes(job.kind)) input = { ...object(input), _engineConfigHash: qualityEngineConfigHash(job.kind, input) };
+  if (["mutation-adapter", "zap", "zap-active"].includes(job.kind)) input = { ...object(input), _engineConfigHash: qualityEngineConfigHash(job.kind, input) };
   bounded(input); const encryptedInput = encryptSecret(JSON.stringify(input)), inputHash = hash(encryptedInput); const record = await createLabRecord({ workspaceId, createdById: actorId, kind: JOB, name: job.name, status: "queued", data: { jobKind: job.kind, encryptedInput, inputHash } }); await event(record, "job.queued", { kind: job.kind, inputHash }, actorId); if (accepting) void pump(); return publicRecord(record);
 }
 export async function reproduceQualityFailure(workspaceId: string, actorId: string, id: string, index: number) { const source = await getLabRecord(workspaceId, JOB, id), state = decode(source); if (state.jobKind !== "fuzz" || !state.encryptedReproductions || !Number.isInteger(index) || index < 0 || index > 9) throw new HTTPException(400, { message: "Choose a retained API counterexample." }); const cases = JSON.parse(decryptSecret(state.encryptedReproductions)) as Array<{value: unknown; valid: boolean}>; if (!cases[index]) throw new HTTPException(404, { message: "Counterexample not found." }); const input: FuzzPlan = { ...JSON.parse(decryptSecret(state.encryptedInput)), replay: cases[index], shrinkSteps: 0 }; const encryptedInput = encryptSecret(JSON.stringify(input)); const record = await createLabRecord({ workspaceId, createdById: actorId, kind: JOB, parentId: id, name: `Reproduce: ${source.name}`.slice(0,150), status: "queued", data: { jobKind: "fuzz", encryptedInput, inputHash: hash(encryptedInput) } }); await event(record, "counterexample.reproduced", { sourceJobId: id, failureIndex: index }, actorId); if (accepting) void pump(); return publicRecord(record); }
 export async function qualityLabJob(workspaceId: string, id: string) { await expireQualityLabJobs(new Date(), workspaceId); return publicRecord(await getLabRecord(workspaceId, JOB, id)); }
 export async function cancelQualityLabJob(workspaceId: string, actorId: string, id: string, version: number) { const record = await getLabRecord(workspaceId, JOB, id); if (!["queued", "running"].includes(record.status)) throw new HTTPException(409, { message: "Only queued/running jobs can be cancelled." }); const updated = await updateLabRecord(workspaceId, JOB, id, version, { status: record.status === "queued" ? "cancelled" : "cancelling" }); controllers.get(id)?.abort(new Error("Cancelled by user.")); await event(updated, "job.cancel_requested", {}, actorId); return publicRecord(updated); }
-export async function expireQualityLabJobs(now = new Date(), workspaceId?: string) { const expired = await prisma.labRecord.findMany({ where: { kind: JOB, ...(workspaceId ? { workspaceId } : {}), status: { in: ["running", "cancelling"] }, expiresAt: { lte: now } }, take: 100 }); for (const record of expired) { const state = decode(record); await prisma.labRecord.updateMany({ where: { id: record.id, version: record.version, expiresAt: { lte: now } }, data: { version: { increment: 1 }, status: "interrupted", expiresAt: null, data: JSON.stringify({ ...state, finishedAt: now.toISOString(), cleanupRequired: ["upgrade", "zap", "mutation-adapter"].includes(state.jobKind), result: { gate: gate(false, "Execution lease expired; work was not replayed. Inspect external effects before another attempt.") } }) } }); controllers.get(record.id)?.abort(new Error("Execution lease expired.")); } }
+export async function expireQualityLabJobs(now = new Date(), workspaceId?: string) { const expired = await prisma.labRecord.findMany({ where: { kind: JOB, ...(workspaceId ? { workspaceId } : {}), status: { in: ["running", "cancelling"] }, expiresAt: { lte: now } }, take: 100 }); for (const record of expired) { const state = decode(record); await prisma.labRecord.updateMany({ where: { id: record.id, version: record.version, expiresAt: { lte: now } }, data: { version: { increment: 1 }, status: "interrupted", expiresAt: null, data: JSON.stringify({ ...state, finishedAt: now.toISOString(), cleanupRequired: ["upgrade", "zap", "zap-active", "mutation-adapter"].includes(state.jobKind), result: { gate: gate(false, "Execution lease expired; work was not replayed. Inspect external effects before another attempt.") } }) } }); controllers.get(record.id)?.abort(new Error("Execution lease expired.")); } }
 export function runQualityLabJob(id: string) {
   return runOutsideMaintenance(() => executeJob(id));
 }
@@ -141,10 +180,11 @@ async function executeJob(id: string) {
   const heartbeat = setInterval(() => { void prisma.labRecord.updateMany({ where: { id, kind: JOB, status: { in: ["running", "cancelling"] }, expiresAt: { gt: new Date() }, data: { contains: token } }, data: { expiresAt: new Date(Date.now() + LEASE_MS) } }).then(result => { if (!result.count) { leaseOwned = false; controller.abort(new Error("Execution ownership was lost.")); } else { void prisma.labRecord.findUnique({ where: { id }, select: { status: true } }).then(row => { if (row?.status === "cancelling") controller.abort(new Error("Cancelled by user.")); }); } }).catch(() => { leaseOwned = false; controller.abort(new Error("Heartbeat failed.")); }); }, 10000); heartbeat.unref();
   const timeout = setTimeout(() => controller.abort(new Error("Quality job time limit reached.")), 330000); let result: unknown, status = "completed";
   try {
-  try { switch (state.jobKind) { case "fuzz": result = await executeFuzz(input, controller.signal, async () => { if (!await prisma.labRecord.findFirst({ where: { id, status: "running", expiresAt: { gt: new Date() }, data: { contains: token } }, select: { id: true } })) throw new Error("Execution ownership was lost before a fuzz request."); }); break; case "mutation-fixture": result = await executeMutationFixture(input); break; case "mutation-adapter": result = await executeMutationAdapter(input, controller.signal); break; case "localization": result = await executeLocalization(input, controller.signal); break; case "upgrade": result = await executeUpgrade(input, id, controller.signal, async journal => { const latest = await prisma.labRecord.findUniqueOrThrow({ where: { id } }); const changed = await prisma.labRecord.updateMany({ where: { id, version: latest.version, status: { in: ["running", "cancelling"] }, expiresAt: { gt: new Date() }, data: { contains: token } }, data: { version: { increment: 1 }, data: JSON.stringify({ ...decode(latest), journal }) } }); if (!changed.count) throw new Error("Upgrade execution ownership was lost before an adapter action."); }); break; case "zap": result = await executeZap(input, controller.signal); break; case "network-scan": { const frozen = object(input); const selected = networkScanSchema.parse({ targetId: frozen.targetId, authorized: frozen.authorized }); if (frozen._workspaceId !== record.workspaceId || frozen._targetConfigHash !== securityTargetConfigHash(record.workspaceId, selected.targetId)) throw new Error("Network scan target configuration changed after dispatch; create a fresh job."); await verifyNetworkScanApproval(record.workspaceId, record.createdById, frozen); result = await executeSecurityNetworkScan(record.workspaceId, selected.targetId, controller.signal); break; } } }
+  try { switch (state.jobKind) { case "fuzz": result = await executeFuzz(input, controller.signal, async () => { if (!await prisma.labRecord.findFirst({ where: { id, status: "running", expiresAt: { gt: new Date() }, data: { contains: token } }, select: { id: true } })) throw new Error("Execution ownership was lost before a fuzz request."); }); break; case "mutation-fixture": result = await executeMutationFixture(input); break; case "mutation-adapter": result = await executeMutationAdapter(input, controller.signal); break; case "localization": result = await executeLocalization(input, controller.signal); break; case "upgrade": result = await executeUpgrade(input, id, controller.signal, async journal => { const latest = await prisma.labRecord.findUniqueOrThrow({ where: { id } }); const changed = await prisma.labRecord.updateMany({ where: { id, version: latest.version, status: { in: ["running", "cancelling"] }, expiresAt: { gt: new Date() }, data: { contains: token } }, data: { version: { increment: 1 }, data: JSON.stringify({ ...decode(latest), journal }) } }); if (!changed.count) throw new Error("Upgrade execution ownership was lost before an adapter action."); }); break; case "zap": result = await executeZap(input, controller.signal); break; case "zap-active": await verifyActiveZapApproval(record.workspaceId, record.createdById, object(input)); result = await executeZapActive(input, controller.signal); break; case "network-scan": { const frozen = object(input); const selected = networkScanSchema.parse({ targetId: frozen.targetId, authorized: frozen.authorized }); if (frozen._workspaceId !== record.workspaceId || frozen._targetConfigHash !== securityTargetConfigHash(record.workspaceId, selected.targetId)) throw new Error("Network scan target configuration changed after dispatch; create a fresh job."); await verifyNetworkScanApproval(record.workspaceId, record.createdById, frozen); result = await executeSecurityNetworkScan(record.workspaceId, selected.targetId, controller.signal); break; } } }
   catch (error) { status = controller.signal.aborted ? "interrupted" : "error"; result = { gate: gate(false, publicError(error)), ...(error instanceof Error && /not configured|not start|unavailable/.test(error.message) ? { unavailable: true } : {}) }; }
   if (!leaseOwned) return; const latest = await prisma.labRecord.findUnique({ where: { id } }); if (!latest || !["running", "cancelling"].includes(latest.status) || decode(latest).operationId !== token || !latest.expiresAt || latest.expiresAt <= new Date()) return;
   if (latest.status === "cancelling") { status = "cancelled"; result = { ...object(result), gate: gate(false, "Execution was cancelled." ) }; }
+  else if (state.jobKind === "zap-active" && controller.signal.aborted && status === "completed") { status = "interrupted"; result = { gate: gate(false, "Active scan execution was interrupted.") }; }
   let safe = sanitize(result, secrets); bounded(safe);
   let updated: LabRecord;
   if (state.jobKind === "network-scan" && status === "completed") {
@@ -159,7 +199,7 @@ async function executeJob(id: string) {
       });
     }
   } else {
-    updated = await updateLabRecord(record.workspaceId, JOB, id, latest.version, { status, expiresAt: null, data: { ...decode(latest), ...(state.jobKind === "fuzz" && Array.isArray(object(result).failures) ? { encryptedReproductions: encryptSecret(JSON.stringify((object(result).failures as Array<Record<string, unknown>>).map(failure => ({ value: failure.minimized, valid: failure.valid })))) } : {}), result: safe, finishedAt: new Date().toISOString() } });
+    updated = await updateLabRecord(record.workspaceId, JOB, id, latest.version, { status, expiresAt: null, data: { ...decode(latest), ...(state.jobKind === "fuzz" && Array.isArray(object(result).failures) ? { encryptedReproductions: encryptSecret(JSON.stringify((object(result).failures as Array<Record<string, unknown>>).map(failure => ({ value: failure.minimized, valid: failure.valid })))) } : {}), ...(state.jobKind === "zap-active" && status !== "completed" ? { cleanupRequired: true } : {}), result: safe, finishedAt: new Date().toISOString() } });
   }
   await event(updated, "job.finished", { status, gate: object(safe).gate });
   } finally { clearInterval(heartbeat); clearTimeout(timeout); controllers.delete(id); }

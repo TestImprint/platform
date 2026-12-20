@@ -1,6 +1,6 @@
 {
   "name": "testimprint",
-  "version": "1.0.0-rc.6",
+  "version": "1.0.0-rc.7",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -121,9 +121,10 @@
     "test:data-streams": "node --import tsx test/data-streams.mjs",
     "test:platform-ops": "node --import tsx test/platform-ops.mjs",
     "test:platform-sdk": "node --import tsx test/platform-sdk.mjs",
-    "test:quality-lab": "node --import tsx test/quality-lab.mjs && node --import tsx test/quality-lab-api.mjs",
+    "test:quality-lab": "node --import tsx test/quality-lab.mjs && node --import tsx test/quality-lab-api.mjs && node --import tsx test/quality-lab-zap-active-api.mjs",
     "test:quality-lab:pest": "node --import tsx test/quality-lab-pest.mjs",
     "test:quality-lab:zap": "node --import tsx test/quality-lab-zap.mjs",
+    "test:quality-lab:zap-active-real": "node test/quality-lab-zap-active-real.mjs",
     "test:ui:quality-lab": "node --import tsx test/quality-lab-ui.mjs",
     "test:ui:platform-ops": "node --import tsx test/platform-ops-ui.mjs",
     "test:ui:platform": "node --import tsx test/platform-workbench-ui.mjs",

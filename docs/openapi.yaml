@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TestImprint API
-  version: 1.0.0-rc.6
+  version: 1.0.0-rc.7
   description: |
     REST API for TestImprint. Powers the dashboard, the `@testimprint-dev/cli` tool, and any
     custom integrations.
@@ -12861,6 +12861,15 @@ paths:
         - Quality Lab
       operationId: qualityLabStartJob
       summary: Start a quality engine job (deployment and security adapters require quality:manage)
+      description: >-
+        The zap-active kind is available only on self-hosted installations and
+        requires runs:execute, quality:manage, an administrator-allowlisted root
+        origin, and explicit authorization for active payloads. The scanner command
+        is stopped after five minutes; job lease expiry is separate. A valid report
+        is required, and a zero-alert traditional ZAP JSON report has an
+        inconclusive, failed gate because request coverage is unverified. The
+        operator must restrict ZAP context and network egress to the approved
+        staging target outside TestImprint.
       requestBody:
         required: true
         content:
@@ -12869,7 +12878,7 @@ paths:
               $ref: "#/components/schemas/QualityLabJobInput"
       responses:
         "201":
-          description: Completed
+          description: Quality job created; read its status and result at the job endpoint.
           content:
             application/json:
               schema:
@@ -19860,6 +19869,9 @@ components:
       additionalProperties: false
     QualityZapInput:
       type: object
+      description: >-
+        Passive ZAP baseline scan input. The self-hosted administrator must configure
+        zap-baseline.py and explicitly allow the target origin for this workspace.
       properties:
         targetUrl:
           type: string
@@ -19876,6 +19888,36 @@ components:
       required:
         - targetUrl
         - authorized
+      additionalProperties: false
+    QualityZapActiveInput:
+      type: object
+      description: >-
+        Active ZAP full-scan input for a self-hosted installation. The target must be
+        the credential-free HTTP(S) root URL of an administrator-allowlisted origin,
+        without a query or fragment. The scan covers the whole approved origin and
+        may send attack payloads, submit forms, or change data. Both authorization
+        acknowledgements are required.
+      properties:
+        targetUrl:
+          type: string
+          maxLength: 2000
+          format: uri
+          description: Root URL of the approved origin, such as https://staging.example.test/.
+        maximumRisk:
+          default: 1
+          type: integer
+          minimum: 0
+          maximum: 3
+        authorized:
+          type: boolean
+          const: true
+        activeAuthorized:
+          type: boolean
+          const: true
+      required:
+        - targetUrl
+        - authorized
+        - activeAuthorized
       additionalProperties: false
     QualityLabJobInput:
       oneOf:
@@ -19975,6 +20017,22 @@ components:
             - kind
             - input
           additionalProperties: false
+        - type: object
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 150
+            kind:
+              type: string
+              const: zap-active
+            input:
+              $ref: "#/components/schemas/QualityZapActiveInput"
+          required:
+            - name
+            - kind
+            - input
+          additionalProperties: false
       discriminator:
         propertyName: kind
     QualityLabJob:
@@ -19994,6 +20052,7 @@ components:
                     - localization
                     - upgrade
                     - zap
+                    - zap-active
                 cancelRequested:
                   type: boolean
                 startedAt:
@@ -20037,6 +20096,16 @@ components:
             - configured
             - engine
           additionalProperties: false
+        zapActive:
+          type: object
+          description: Self-hosted ZAP full-scan CLI configuration receipt; availability is checked at execution.
+          properties:
+            configured: *a35
+            engine: *a36
+          required:
+            - configured
+            - engine
+          additionalProperties: false
         mutation:
           type: object
           properties:
@@ -20069,6 +20138,7 @@ components:
         note: *a36
       required:
         - zap
+        - zapActive
         - mutation
         - localization
         - localMutation

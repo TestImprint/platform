@@ -67,7 +67,7 @@ Each apply action is journaled before its request, with a stable per-job/phase i
 
 Open **Security** in the workspace sidebar. Choose **New assessment** to review recorded HTTP responses, **Import report** for an existing Nessus, SARIF or npm audit report, or **Policy** to configure checks on future runs. Creating assessments and importing reports require **Execute runs** permission (`runs:execute`).
 
-On a self-hosted appliance, a member with **Manage quality** can use **Scans** for approved network targets and open **Active ZAP scans** for application spidering. Both require **Execute runs** and **Manage quality** permissions. ZAP runs in Quality Lab with an administrator-approved target origin, and its results stay in the Quality Lab job history.
+On a self-hosted appliance, a member with **Manage quality** can use **Scans** for approved network targets and open **Web application scans** for separate ZAP baseline and active scans. These require **Execute runs** and **Manage quality** permissions. ZAP runs in Quality Lab with an administrator-approved target origin; results stay in the Quality Lab job history.
 
 ### Native network scans
 
@@ -212,18 +212,35 @@ The runner uses responses from ordinary top-level HTTP(S) page navigations and e
 
 See **Security → Run checks** or open a run to review the counts. If no selected check applies or an observation is missing, the result cannot pass. An API-only flow needs at least one API-compatible expectation. Upgrade private connectors to collect evidence before enforcing. Imported test outcomes and native device runs are excluded. A functional pass can still have a failed quality verdict.
 
-## ZAP security scans
+## ZAP web application scans
 
-Import a complete ZAP JSON report or configure a real baseline CLI. Imported evidence is identified as imported. Findings retain rule identity, name, risk, confidence and instance counts; attack payloads, response content and captured URLs are omitted. The accepted maximum risk determines the gate. No report or invalid report cannot pass.
+Import a complete ZAP JSON report or configure separate ZAP baseline and active commands. Imported evidence is identified as imported. Findings retain rule identity, name, risk, confidence and instance counts; attack payloads, response content and captured URLs are omitted. The accepted maximum risk determines the gate. No report or invalid report can pass.
 
-Administrators configure an explicit workspace-to-exact-origin allowlist and argv command. A project without workspace authorization cannot queue or execute a scan; there is no implicit global target list, for example:
+The shipped self-hosted appliance does not bundle ZAP. Install the required script and dependencies in the environment that executes Quality Lab jobs, such as a custom worker image, and provide isolated scanner networking. Commands must invoke the matching ZAP script directly at argv position 0, or at position 1 after a Python or Node interpreter. Shell and Docker command wrappers are rejected. This command shape check does not attest the installed file's provenance; administrators must pin and verify their scanner installation.
+
+### Baseline scan
+
+The ZAP baseline script spiders the approved site and runs passive rules without sending XSS or SQL injection attack payloads. The `zap` job now requires an administrator-configured `zap-baseline.py` command. Administrators using an older custom command, including ZAP's Java quick scan, must migrate it to the baseline script before running this job. Configure an explicit workspace-to-exact-origin allowlist. A workspace without authorization cannot queue or execute a scan; there is no implicit global target list:
 
 ```sh
 QUALITY_LAB_ZAP_ALLOWED_ORIGINS='{"YOUR_WORKSPACE_ID":["https://staging.example.test"]}'
 QUALITY_LAB_ZAP_COMMAND='["/opt/zap/zap-baseline.py","-t","{target}","-J","{report}","-m","1","-T","3"]'
 ```
 
-ZAP must be installed separately. The baseline script exits 0 on success, 1 on rule FAIL, 2 on WARN, and 3 on scanner failure. Completed exits 0/1/2 still require a fresh valid JSON report and are evaluated by the configured risk policy; execution errors, signals, timeouts and missing reports fail. The script spiders and performs passive checks. Authorizing a target does not make an arbitrary external scanner safe: constrain the scanner's network/container and configured command to its dedicated test environment, especially if it follows links. A passing report is not proof that an application is secure.
+The baseline script exits 0 on success, 1 on rule FAIL, 2 on WARN, and 3 on scanner failure. Completed exits 0/1/2 still require a fresh valid JSON report and are evaluated by the configured risk policy; execution errors, signals, timeouts and missing reports fail. The script spiders and performs passive checks. Constrain the scanner's network/container and configured command to its dedicated test environment, especially if it follows links. A passing report is not proof that an application is secure.
+
+### Active scan
+
+Active scans are available only on self-hosted installations. They use their own command and workspace-to-exact-origin allowlist; enabling a baseline scan does not enable active scanning. A member needs both **Execute runs** and **Manage quality**, must confirm target authorization, and must separately acknowledge that attack payloads can submit forms and change data. The target must be the credential-free root URL of an approved HTTP(S) origin, with no subpath, query or fragment. ZAP's full scan covers the whole approved origin, even when the intended application occupies only one path. Configure only a dedicated staging environment that your organization owns or is authorized to assess:
+
+```sh
+QUALITY_LAB_ZAP_ACTIVE_ALLOWED_ORIGINS='{"YOUR_WORKSPACE_ID":["https://staging.example.test"]}'
+QUALITY_LAB_ZAP_ACTIVE_COMMAND='["/opt/zap/zap-full-scan.py","-t","{target}","-J","{report}","-n","/opt/zap/staging.context","-m","1","-T","3","-s"]'
+```
+
+The example context file must scope ZAP to the approved application and be present in the scanner environment. Enforce network egress to only that application outside TestImprint as well: ZAP can follow links to other origins, and TestImprint does not inspect or enforce ZAP's context or network egress. Limit the scanner's available credentials and use test data. Use a dedicated staging deployment for active tests.
+
+TestImprint stops the ZAP command after five minutes and applies a separate five-and-a-half-minute job deadline; preflight and finalization add time. A fresh valid report is required before evaluating severity. ZAP's `-m` limits spidering and `-T` limits startup/passive waiting; neither is a total active-scan limit. An interrupted or incomplete active scan cannot pass. A zero-alert traditional ZAP JSON report also fails as inconclusive because it does not prove that target requests or active tests ran. The active rules may find XSS or SQL injection in discovered inputs, depending on reachability, authentication, installed rules and scan policy. A passing report does not establish complete coverage or prove that the application is secure.
 
 ## API and verification
 
@@ -242,8 +259,8 @@ All paths below are under `/api/quality-lab`:
 | `POST /jobs/:id/cancel` | Cancel with the current `{version}` |
 | `POST /jobs/:id/reproduce` | Queue an exact frozen `{failureIndex}` counterexample |
 
-Kinds are `fuzz`, `mutation-fixture`, `mutation-adapter`, `localization`, `upgrade` and `zap`. Inputs follow the schemas in `src/lib/quality-lab/types.ts`.
+Kinds are `fuzz`, `mutation-fixture`, `mutation-adapter`, `localization`, `upgrade`, `zap` (baseline), and `zap-active`. Inputs follow the schemas in `src/lib/quality-lab/types.ts`.
 
-`test/quality-lab.mjs` checks pure formats, gates, constrained pair coverage and actual fixed-fixture mutants. `test/quality-lab-api.mjs` uses a temporary migrated database and real loopback targets for fuzzing/shrinking, scoped imports, upgrade verification/rollback, lease recovery and CLI protocol failure cases. Set `QUALITY_LAB_BROWSER=1` for actual Chromium localization checks. `test/quality-lab-pest.mjs` runs actual Pest source mutations when `QUALITY_LAB_PEST_VENDOR` and `QUALITY_LAB_XDEBUG_EXTENSION` are set; `QUALITY_LAB_REQUIRE_PEST=1` makes missing setup fail instead of skipping. The optional `test/quality-lab-zap.mjs` executes the actual standalone ZAP distribution against an owned loopback fixture; `QUALITY_LAB_REQUIRE_ZAP=1` requires engine setup. `test/quality-lab-postgres.mjs` verifies actual PostgreSQL read-only assertions when portable database binaries are configured. No regression uses the application database or changes the user's PHP configuration.
+`test/quality-lab.mjs` checks pure formats, gates, constrained pair coverage and actual fixed-fixture mutants. `test/quality-lab-api.mjs` uses a temporary migrated database and real loopback targets for fuzzing/shrinking, scoped imports, upgrade verification/rollback, lease recovery and CLI protocol failure cases. `test/quality-lab-zap.mjs` checks that the legacy Java quick scan is rejected; `test/quality-lab-zap-active-api.mjs` checks active job authorization and report gates. CI runs `test/quality-lab-zap-active-real.mjs` against an owned loopback target with the real ZAP full-scan script, requiring its engine setup. Set `QUALITY_LAB_BROWSER=1` for actual Chromium localization checks. `test/quality-lab-pest.mjs` runs actual Pest source mutations when `QUALITY_LAB_PEST_VENDOR` and `QUALITY_LAB_XDEBUG_EXTENSION` are set; `QUALITY_LAB_REQUIRE_PEST=1` makes missing setup fail instead of skipping. `test/quality-lab-postgres.mjs` verifies actual PostgreSQL read-only assertions when portable database binaries are configured. No regression uses the application database or changes the user's PHP configuration.
 
-References: [Stryker mutant outcomes](https://stryker-mutator.io/docs/mutation-testing-elements/mutant-states-and-metrics/), [Pest mutation testing](https://pestphp.com/docs/mutation-testing), [ZAP baseline CLI](https://www.zaproxy.org/docs/docker/baseline-scan/), [JaCoCo counters](https://www.jacoco.org/jacoco/trunk/doc/counters.html).
+References: [Stryker mutant outcomes](https://stryker-mutator.io/docs/mutation-testing-elements/mutant-states-and-metrics/), [Pest mutation testing](https://pestphp.com/docs/mutation-testing), [ZAP baseline CLI](https://www.zaproxy.org/docs/docker/baseline-scan/), [ZAP full scan CLI](https://www.zaproxy.org/docs/docker/full-scan/), [JaCoCo counters](https://www.jacoco.org/jacoco/trunk/doc/counters.html).

@@ -17,9 +17,10 @@ export const upgradeSchema = z.object({ targetUrl: target, versions: z.array(z.o
 export const mutationFixtureSchema = z.object({ fixture: z.enum(["clamp", "discount"]), tests: z.array(z.object({ input: z.array(z.number().finite()).min(1).max(3), expected: z.number().finite() }).strict()).min(1).max(100), minimumScore: z.number().min(0).max(100).default(80) }).strict();
 export const mutationAdapterSchema = z.object({ engine: z.enum(["pest", "stryker"]), project: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), minimumScore: z.number().min(0).max(100).default(80) }).strict();
 export const zapSchema = z.object({ targetUrl: target, maximumRisk: z.number().int().min(0).max(3).default(1), authorized: z.literal(true) }).strict();
+export const zapActiveSchema = zapSchema.extend({ activeAuthorized: z.literal(true) }).strict();
 export const networkScanSchema = z.object({ targetId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), authorized: z.literal(true) }).strict();
 export const zapImportSchema = zapSchema.omit({ targetUrl: true, authorized: true }).extend({ name, report: z.unknown() }).strict();
-export const jobSchema = z.object({ name, kind: z.enum(["fuzz", "mutation-fixture", "mutation-adapter", "localization", "upgrade", "zap", "network-scan"]), input: z.unknown() }).strict();
+export const jobSchema = z.object({ name, kind: z.enum(["fuzz", "mutation-fixture", "mutation-adapter", "localization", "upgrade", "zap", "zap-active", "network-scan"]), input: z.unknown() }).strict();
 export type QualityJobKind = z.infer<typeof jobSchema>["kind"];
 export type Gate = { status: "passed" | "failed" | "unavailable"; passed: boolean; reasons: string[] };
 export function gate(passed: boolean, ...reasons: string[]): Gate { return { status: passed ? "passed" : "failed", passed, reasons }; }

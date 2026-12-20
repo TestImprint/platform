@@ -6459,7 +6459,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a quality engine job (deployment and security adapters require quality:manage) */
+        /**
+         * Start a quality engine job (deployment and security adapters require quality:manage)
+         * @description The zap-active kind is available only on self-hosted installations and requires runs:execute, quality:manage, an administrator-allowlisted root origin, and explicit authorization for active payloads. The scanner command is stopped after five minutes; job lease expiry is separate. A valid report is required, and a zero-alert traditional ZAP JSON report has an inconclusive, failed gate because request coverage is unverified. The operator must restrict ZAP context and network egress to the approved staging target outside TestImprint.
+         */
         post: operations["qualityLabStartJob"];
         delete?: never;
         options?: never;
@@ -9920,6 +9923,7 @@ export interface components {
             /** @default 80 */
             minimumScore: number;
         };
+        /** @description Passive ZAP baseline scan input. The self-hosted administrator must configure zap-baseline.py and explicitly allow the target origin for this workspace. */
         QualityZapInput: {
             /** Format: uri */
             targetUrl: string;
@@ -9927,6 +9931,20 @@ export interface components {
             maximumRisk: number;
             /** @constant */
             authorized: true;
+        };
+        /** @description Active ZAP full-scan input for a self-hosted installation. The target must be the credential-free HTTP(S) root URL of an administrator-allowlisted origin, without a query or fragment. The scan covers the whole approved origin and may send attack payloads, submit forms, or change data. Both authorization acknowledgements are required. */
+        QualityZapActiveInput: {
+            /**
+             * Format: uri
+             * @description Root URL of the approved origin, such as https://staging.example.test/.
+             */
+            targetUrl: string;
+            /** @default 1 */
+            maximumRisk: number;
+            /** @constant */
+            authorized: true;
+            /** @constant */
+            activeAuthorized: true;
         };
         QualityLabJobInput: {
             name: string;
@@ -9958,11 +9976,16 @@ export interface components {
             /** @constant */
             kind: "zap";
             input: components["schemas"]["QualityZapInput"];
+        } | {
+            name: string;
+            /** @constant */
+            kind: "zap-active";
+            input: components["schemas"]["QualityZapActiveInput"];
         };
         QualityLabJob: components["schemas"]["PlatformRecord"] & ({
             data: {
                 /** @enum {string} */
-                jobKind?: "fuzz" | "mutation-fixture" | "mutation-adapter" | "localization" | "upgrade" | "zap";
+                jobKind?: "fuzz" | "mutation-fixture" | "mutation-adapter" | "localization" | "upgrade" | "zap" | "zap-active";
                 cancelRequested?: boolean;
                 startedAt?: string;
                 finishedAt?: unknown;
@@ -9985,6 +10008,11 @@ export interface components {
         });
         QualityLabCapabilities: {
             zap: {
+                configured: boolean;
+                engine: string;
+            };
+            /** @description Self-hosted ZAP full-scan CLI configuration receipt; availability is checked at execution. */
+            zapActive: {
                 configured: boolean;
                 engine: string;
             };
@@ -27045,7 +27073,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Completed */
+            /** @description Quality job created; read its status and result at the job endpoint. */
             201: {
                 headers: {
                     [name: string]: unknown;

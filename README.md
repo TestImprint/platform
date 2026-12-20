@@ -6,7 +6,7 @@ Plan manual tests, run browser and API checks, and see which failures still bloc
 
 [![TestImprint dashboard showing sample runs and release activity in light mode](https://testimprint.com/assets/tour-v1/dashboard-light-desktop.webp)](https://testimprint.com/features)
 
-Use the [Security dashboard](docs/quality-lab.md#security-dashboard) to assess recorded HTTP responses, import existing Nessus, SARIF or npm audit reports, compare findings and assign defects. The source scanner produces SARIF for CI, and self-hosted installations can run bounded scans of approved hosts and ports. You can also [require a passing report for a release](docs/releases.md#require-security-evidence).
+Use the [Security dashboard](docs/quality-lab.md#security-dashboard) to assess recorded HTTP responses, import existing Nessus, SARIF or npm audit reports, compare findings and assign defects. The source scanner produces SARIF for CI. Self-hosted installations can run bounded scans of approved hosts and ports, plus separately configured [baseline and active ZAP web scans](docs/quality-lab.md#zap-web-application-scans) against authorized targets. Active scans send attack payloads and require an isolated staging environment. You can also [require a passing report for a release](docs/releases.md#require-security-evidence).
 
 ## Choose where it runs
 
