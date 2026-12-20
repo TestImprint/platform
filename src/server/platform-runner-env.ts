@@ -31,7 +31,7 @@ export function sqliteRuntimeUrl(url: string | undefined) {
 export function createRuntimePrismaClient() {
   const url = process.env.DATABASE_URL;
   const datasourceUrl = sqliteRuntimeUrl(url);
-  const runtime = datasourceUrl && datasourceUrl !== url ? { datasourceUrl } : {};
+  const runtime: Prisma.PrismaClientOptions = datasourceUrl && datasourceUrl !== url ? { datasourceUrl } : {};
   if (process.env.TESTIMPRINT_ISOLATED_RUNNER !== "1") return new PrismaClient(runtime);
   // Prisma 6's constructor otherwise auto-loads the application's .env even when
   // the child starts with a clean environment. This internal constructor hook is
