@@ -55,6 +55,7 @@ jobs:
       - run: npm run check
       - run: npm run test:ui:security
       - run: npm run test:ui:inspector
+      - run: npm run test:ui:csp
       - run: npm run test:runtime
       - run: npm run test:replay
       - name: Check generated files

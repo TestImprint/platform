@@ -85,6 +85,23 @@ import { collectHttpMetrics, prometheusMetrics, readiness } from "./observabilit
 
 const MAX_API_BODY_BYTES = 40 * 1024 * 1024;
 
+function htmlContentSecurityPolicy(requestUrl: string): string {
+  let publicUrl: URL;
+  try { publicUrl = new URL(process.env.PUBLIC_APP_URL || requestUrl); }
+  catch { publicUrl = new URL(requestUrl); }
+  if (!["http:", "https:"].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password) {
+    publicUrl = new URL(requestUrl);
+  }
+  const websocket = `${publicUrl.protocol === "https:" ? "wss:" : "ws:"}//${publicUrl.host}`;
+  return [
+    "default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'",
+    "frame-ancestors 'self'", "frame-src 'self' blob:", "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
+    "font-src 'self' https://fonts.gstatic.com data:", "img-src 'self' data: blob:",
+    "media-src 'self' blob:", `connect-src 'self' ${websocket}`,
+  ].join("; ");
+}
+
 export function createApp(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -92,6 +109,14 @@ export function createApp(): Hono<AppEnv> {
   app.use("*", requestId());
   app.use("*", collectHttpMetrics);
   app.use("*", secureHeaders());
+  app.use("*", async (c, next) => {
+    await next();
+    if (process.env.NODE_ENV === "production" &&
+        c.res.headers.get("Content-Type")?.startsWith("text/html") &&
+        !c.res.headers.has("Content-Security-Policy")) {
+      c.header("Content-Security-Policy", htmlContentSecurityPolicy(c.req.url));
+    }
+  });
   app.use("/api/*", guardUpdateMaintenance);
   app.use(
     "/api/*",

@@ -105,6 +105,7 @@
     "test:inspector": "node --import tsx test/run-inspector.mjs",
     "test:ui:studio": "node --import tsx test/device-studio-ui.mjs",
     "test:ui:inspector": "node --import tsx test/run-inspector-ui.mjs",
+    "test:ui:csp": "node --import tsx test/csp-production-ui.mjs",
     "test:runner-lab": "node --import tsx test/runner-lab.mjs && node --import tsx test/runner-lab-api.mjs && node --import tsx test/runner-lab-downloads.mjs && node --import tsx test/runner-lab-latency.mjs",
     "test:investigations": "node --import tsx test/investigation-lab.mjs && node --import tsx test/investigation-edges.mjs",
     "test:testing-services": "node --import tsx test/testing-services.mjs",
