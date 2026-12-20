@@ -19,6 +19,8 @@ const env = {
   DATABASE_URL: `file:${database}`,
   AUTH_SECRET: "csp-ui-auth-secret-at-least-32-characters",
   ENVIRONMENT_SECRET_KEY: "csp-ui-environment-secret-at-least-32-characters",
+  SNAPSHOT_DIR: join(directory, "snapshots"),
+  ARTIFACT_STORAGE_PROVIDER: "local",
   NODE_ENV: "production",
   PUBLIC_APP_URL: origin,
   PORT: new URL(origin).port,
@@ -40,6 +42,8 @@ let logs = "";
 child.stdout.on("data", chunk => { logs += chunk; });
 child.stderr.on("data", chunk => { logs += chunk; });
 let browser;
+let trapServer;
+let prisma;
 try {
   const deadline = Date.now() + 90_000;
   while (true) {
@@ -52,7 +56,10 @@ try {
   await page.addInitScript(() => {
     window.__cspViolations = [];
     document.addEventListener("securitypolicyviolation", event => {
-      window.__cspViolations.push({ directive: event.effectiveDirective, blocked: event.blockedURI });
+      window.__cspViolations.push({
+        directive: event.effectiveDirective, blocked: event.blockedURI,
+        source: event.sourceFile, line: event.lineNumber,
+      });
     });
   });
   const violations = () => page.evaluate(() => window.__cspViolations);
@@ -115,10 +122,109 @@ try {
   await page.locator("#place-order").click();
   await page.locator("#receipt").waitFor({ state: "visible" });
   assert.deepEqual(await violations(), [], "The recorder sample must work under CSP.");
+
+  // Replay an actual rrweb capture through the authenticated production flow UI.
+  // Poison the stored snapshot after capture to model an untrusted target page.
+  let trapRequests = 0;
+  trapServer = createServer((_request, response) => {
+    trapRequests++;
+    response.writeHead(200, { "Content-Type": "text/plain" });
+    response.end("unexpected off-origin replay request");
+  });
+  await new Promise(resolveListen => trapServer.listen(0, "127.0.0.1", resolveListen));
+  const trapOrigin = `http://127.0.0.1:${trapServer.address().port}`;
+  const { attachRrwebRecorder } = await import("../src/server/rrweb.ts");
+  const scratch = await browser.newPage();
+  const events = [];
+  await attachRrwebRecorder(scratch, event => events.push(event));
+  await scratch.goto("data:text/html," + encodeURIComponent(
+    '<!doctype html><html><body><main id="replay-fixture"><p id="visible">Replay visible</p></main></body></html>',
+  ));
+  for (let attempt = 0; attempt < 30 && !events.some(event => event.type === 2); attempt++) {
+    await new Promise(resolveWait => setTimeout(resolveWait, 100));
+  }
+  await scratch.close();
+  const full = events.find(event => event.type === 2);
+  assert(full, "The real rrweb recorder did not produce a full snapshot.");
+  const find = (node, tag) => node.tagName === tag ? node
+    : node.childNodes?.map(child => find(child, tag)).find(Boolean);
+  const body = find(full.data.node, "body");
+  assert(body, "Recorded body is missing.");
+  let nextId = 1000;
+  const element = (tagName, attributes, text) => ({
+    type: 2, tagName, attributes,
+    childNodes: text ? [{ type: 3, textContent: text, id: nextId++ }] : [], id: nextId++,
+  });
+  body.childNodes.push(
+    element("script", {}, `parent.__rrwebExecuted=true;fetch('${trapOrigin}/script')`),
+    element("img", { src: trapOrigin + "/pixel", onerror: "parent.__rrwebExecuted=true" }),
+    element("a", { id: "hostile-link", href: "javascript:parent.__rrwebExecuted=true", onclick: "parent.__rrwebExecuted=true" }, "Hostile link"),
+    element("iframe", { src: trapOrigin + "/frame", srcdoc: "<script>parent.__rrwebExecuted=true</script>" }),
+  );
+  Object.assign(process.env, {
+    DATABASE_URL: env.DATABASE_URL, AUTH_SECRET: env.AUTH_SECRET,
+    ENVIRONMENT_SECRET_KEY: env.ENVIRONMENT_SECRET_KEY,
+    SNAPSHOT_DIR: env.SNAPSHOT_DIR, ARTIFACT_STORAGE_PROVIDER: "local", NODE_ENV: "test",
+  });
+  ({ prisma } = await import("../src/server/db.ts"));
+  const { createSessionToken } = await import("../src/server/auth.ts");
+  const { writeSnapshot } = await import("../src/server/snapshot-storage.ts");
+  const owner = await prisma.user.create({ data: {
+    email: "csp-replay@example.test", password: "unused", workspace: "Replay",
+  } });
+  const workspace = await prisma.workspace.create({ data: {
+    name: "CSP Replay", slug: "csp-replay", ownerId: owner.id,
+  } });
+  await prisma.workspaceMember.create({ data: {
+    workspaceId: workspace.id, userId: owner.id, role: "owner",
+  } });
+  const step = { id: "replay-step", action: "click", selector: "#visible", tag_name: "p",
+    timestamp: Date.now(), url: "https://staging.example.test/replay", source: "manual" };
+  const flow = await prisma.flow.create({ data: {
+    workspaceId: workspace.id, userId: owner.id, name: "Passive replay CSP check",
+    steps: JSON.stringify([step]), stepCount: 1,
+  } });
+  const stored = await writeSnapshot(workspace.id, flow.id, JSON.stringify(events));
+  await prisma.flowSnapshot.create({ data: {
+    flowId: flow.id, blobPath: stored.blobPath, byteSize: stored.byteSize,
+    durationMs: 0, viewportWidth: 1280, viewportHeight: 720,
+    stepCheckpoints: JSON.stringify([{ stepId: step.id, stepIndex: 0, eventOffset: 1 }]),
+  } });
+  const token = await createSessionToken(owner.id, workspace.id);
+  await page.context().addCookies([{ name: "session", value: token, url: origin }]);
+  await page.goto(origin + "/dashboard/flows/" + flow.id);
+  const flowPageViolations = await violations();
+  assert.deepEqual(flowPageViolations, [], "The flow page must not probe blocked eval under CSP.");
+  await page.locator(".ed-tabs").getByRole("button", { name: "Replay", exact: true }).click();
+  const replayFrame = page.frameLocator(".testimprint-rrweb-player iframe");
+  await replayFrame.locator("#visible").waitFor({ state: "visible" });
+  assert.equal(await replayFrame.locator("#visible").textContent(), "Replay visible");
+  const hostileLink = replayFrame.locator("#hostile-link");
+  await hostileLink.waitFor({ state: "attached" });
+  const readReplayViolations = async () => [
+    ...(await violations()),
+    ...(await replayFrame.locator("body").evaluate(() => window.__cspViolations || [])),
+  ];
+  assert.deepEqual(await readReplayViolations(), flowPageViolations,
+    "Replay rendering must not introduce CSP violations.");
+  await hostileLink.evaluate(link => link.click());
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__rrwebExecuted === true), false,
+    "Recorded scripts and event handlers must not execute in the application.");
+  assert.equal(await replayFrame.locator("body").evaluate(() => window.__rrwebExecuted === true), false,
+    "Recorded frame scripts must not execute inside the replay document.");
+  assert.equal(trapRequests, 0, "Replay must not request an off-origin asset or frame.");
+  const replayViolations = await readReplayViolations();
+  assert.deepEqual(replayViolations, flowPageViolations,
+    "A hostile replay link must not introduce CSP violations or execute JavaScript.");
+  console.log("Replay CSP violations:", JSON.stringify(replayViolations));
   assert.deepEqual(pageErrors, [], "CSP must not break shipped page scripts.");
-  console.log("Production CSP UI passed: sign-in, blocked inline script, pinned local Swagger UI, and recorder pages.");
+  console.log("Production CSP UI passed: sign-in, blocked inline script, pinned local Swagger UI, recorder pages, and passive rrweb replay.");
 } finally {
   await browser?.close();
+  trapServer?.closeAllConnections();
+  if (trapServer) await new Promise(resolveClose => trapServer.close(resolveClose));
+  await prisma?.$disconnect();
   if (child.exitCode === null) {
     const exited = new Promise(resolveExit => child.once("exit", resolveExit));
     const escalation = setTimeout(() => child.kill("SIGKILL"), 5_000);
