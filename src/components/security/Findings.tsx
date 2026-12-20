@@ -2,9 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { levels, type ImportedReport, type compareReports, type Change } from "@/lib/security-center";
 import FindingDefect from "./FindingDefect";
 import ExplainFinding from "./ExplainFinding";
+import FindingAdvisories from "./FindingAdvisories";
 
 type Selection = Change | "all";
 const filters = ["all", "new", "recurring", "resolved"] as const;
+const findingLabels = {
+  sarif: "SARIF findings", "npm-audit": "npm packages", nessus: "Nessus plugins",
+  har: "HAR response checks", "run-checks": "Test run checks",
+  network: "Network checks",
+};
 const date = (d: string) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 function Trend({ report, history, select }: { report: ImportedReport; history: ImportedReport[]; select: (id: string) => void }) {
@@ -12,7 +18,10 @@ function Trend({ report, history, select }: { report: ImportedReport; history: I
   const maximum = Math.max(1, ...samples.map(r => r.total));
   return <div className="sc-trend">
     <div className="sc-between"><h3>Severity trend</h3><span>{samples.length} comparable {samples.length === 1 ? "report" : "reports"}</span></div>
-    {samples.length < 2 ? <p>Import the next build under the same name to start a trend.</p> : <>
+    {samples.length < 2 ? <p>{report.format === "nessus"
+      ? "Import another Nessus report with the same name and hosts to start a trend."
+      : report.format === "network" ? "Run this approved target again to start a trend."
+      : "Import the next build under the same name to start a trend."}</p> : <>
       <div className="sc-bars">
         {samples.map(r => {
           const label = [date(r.createdAt), r.commitSha ?? r.id.slice(-6), ...levels.map(l => r.counts[l] + " " + l)].join(" · ");
@@ -47,11 +56,19 @@ export default function Findings({ report, workspaceId, history, comparison, sel
     <section aria-label="Report summary" className="sc-panel sc-overview">
       <div className="sc-summary">
         <div className="sc-between">
-          <span className="sc-kicker">{report.format === "sarif" ? "SARIF rules" : "npm packages"}</span>
-          <span className={"sc-status " + report.status}>{verdict[report.status]}</span>
+          <div className="sc-kicker">
+            <span>{findingLabels[report.format]}</span>
+            {report.hostCount !== undefined && <> · <span>{report.hostCount} {report.hostCount === 1 ? "host" : "hosts"}</span></>}
+          </div>
+          <span className={"sc-status " + report.status}>{report.coverageComplete === false ? "Coverage incomplete" : verdict[report.status]}</span>
         </div>
         <div className="sc-totals"><strong>{report.total}</strong> current <span>·</span> <b>{report.blocking}</b> blocking
           {report.threshold !== "report" && <small>at {report.threshold} or higher</small>}</div>
+        {report.assessment && <p className="text-xs text-[var(--sc-muted)]">
+          {report.assessment.checkedRules} rules reviewed · {report.assessment.passedRules} passed ·
+          {" "}{report.assessment.documents} pages · {report.assessment.apiResponses} API responses
+        </p>}
+        {report.coverageComplete === false && <p className="text-xs text-[var(--sc-muted)]">Some ports or TLS handshakes could not be assessed. Findings cannot be compared as resolved.</p>}
         <div className="sc-band" aria-hidden="true">{levels.map(l =>
           <span key={l} className={l} style={{ width: report.total ? 100 * report.counts[l] / report.total + "%" : 0 }} />)}</div>
         <div className="sc-legend">{levels.map(l =>
@@ -81,11 +98,20 @@ export default function Findings({ report, workspaceId, history, comparison, sel
           aria-current={f.change !== "resolved" && f.index === linkedIndex ? "true" : undefined}>
           <span className="sc-severity"><i className={f.severity} />{f.severity}
             {f.previous && f.previous !== f.severity && <small>was {f.previous}</small>}</span>
-          <code>{f.id}</code>
+          <div>
+            <code>{f.id}</code>
+            {f.affectedHosts !== undefined && <small className="mt-0.5 block text-[var(--sc-muted)]">
+              {f.affectedHosts} affected {f.affectedHosts === 1 ? "host" : "hosts"}{f.change === "resolved" && " in baseline"}
+            </small>}
+            {f.failedResponses !== undefined && <small className="mt-0.5 block text-[var(--sc-muted)]">
+              {f.failedResponses} failed {f.failedResponses === 1 ? "response" : "responses"}{f.change === "resolved" && " in baseline"}
+            </small>}
+          </div>
           <span className={"sc-change " + f.change}>{f.change === "uncompared" ? "No comparison" : f.change}</span>
           <div className="sc-actions">{f.change === "resolved" ? <span>Baseline only</span> : <>
             <FindingDefect reportId={report.id} index={f.index} workspaceId={workspaceId} />
             <ExplainFinding reportId={report.id} index={f.index} workspaceId={workspaceId} />
+            {report.format === "nessus" && !!f.cves?.length && <FindingAdvisories reportId={report.id} index={f.index} workspaceId={workspaceId} />}
           </>}</div>
         </li>)}
       </ul>

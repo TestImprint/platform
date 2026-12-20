@@ -869,8 +869,12 @@ Cloud and self-hosted workspaces support the routes below unless a route says ot
 | --- | --- |
 | `GET /api/quality/policy` | Read the workspace policy, including the current checks and vulnerability threshold. |
 | `PUT /api/quality/security-policy` | Requires `quality:manage` and `admin` scope. Send one or more of `securityMode`, `securityChecks` and `vulnerabilityThreshold`. Omitted settings stay unchanged. |
-| `GET /api/quality/security-runs` | Read the ten latest assessments from finalized runs. [Response checks](quality-lab#automated-response-checks) use the policy saved when each run was queued. |
-| `POST /api/quality/security-reports` | Requires `runs:execute` and `write` scope. Submit an existing [CI report](quality-lab#vulnerability-reports) as a JSON object in `report`, with `name`, `format` (`sarif` or `npm-audit`) and optional `commitSha`. Include the exact commit to use the submission for release approval. |
+| `GET /api/quality/security-runs` | Read up to ten finalized runs with [response checks](quality-lab#automated-response-checks). Each entry includes `eligible` for test run assessments and the checks recorded under the policy saved when the run was queued. |
+| `POST /api/quality/security-sboms` | Requires `runs:execute` and `write` scope. Submit `{name,commitSha?,report}` with a CycloneDX 1.6 or 1.7 JSON document of at most 4 MiB. Returns an inventory snapshot with `status: "reported"`; it cannot pass a vulnerability or release gate. |
+| `GET /api/quality/security-sboms`, `GET /api/quality/security-sboms/:id` | Read recent inventory summaries or one redacted component list in the active workspace. Raw SBOM data and exact package coordinates are omitted. |
+| `GET /api/quality/security-sboms/:id/components/:index` | Session only; requires `runs:execute`. Reveal one exact stored npm name and version locally so a reviewer can decide whether to send it to OSV. |
+| `POST /api/quality/security-sboms/:id/advisories` | Session only; requires `runs:execute`. Send `{index,authorized:true}` to look up one exact supported npm package version in OSV. Returns advisory IDs or an explicit unavailable/partial status. This does not change any saved verdict. |
+| `POST /api/quality/security-reports` | Requires `runs:execute` and `write` scope. Submit an [assessment](quality-lab#assess-recorded-responses) or [existing report](quality-lab#vulnerability-reports) as JSON with `name`, `format` and `report`. Use the exact commit for release approval. |
 | `GET /api/quality/security-reports?report=<id>` | Returns the current `threshold` and the latest 20 `reports`, newest first. The optional `report` parameter appends a specific older summary. An invalid ID returns `400`. An unknown ID or one from another workspace returns `404`. |
 | `GET /api/navbar/activity` | Session only. Notifications include up to five `security` entries for failed imports in the last seven days. Each links to `/dashboard/security?report=<id>`. Open and in-progress security assignments link the assignee to the original report and zero-based `finding` index. Add `?runsOnly=1` to omit notifications. |
 
@@ -880,11 +884,54 @@ For example, this request body enables reporting for two response checks and fai
 {"securityMode":"report","securityChecks":["https","nosniff"],"vulnerabilityThreshold":"high"}
 ```
 
-`securityMode` accepts `off`, `report` or `enforce`. Choose one or more distinct checks from `https`, `nosniff`, `csp`, `referrer` and `hsts`. The import threshold accepts `report`, `critical`, `high`, `moderate` or `low`. Cloud excludes general `PUT /api/quality/policy` and Quality Lab jobs. Security policy, defect and guidance requests have a 4 KiB body limit.
+`securityMode` accepts `off`, `report` or `enforce`. Choose one or more distinct checks from `https`, `nosniff`, `csp`, `referrer`, `hsts`, `framing`, `coop` and `no-store`. The defaults remain `off` with `https`, `nosniff` and `csp` selected. The assessment and report threshold accepts `report`, `critical`, `high`, `moderate` or `low`. Cloud excludes general `PUT /api/quality/policy` and Quality Lab jobs. Security policy, defect and guidance requests have a 4 KiB body limit.
 
-Submit up to 4 MiB of SARIF 2.1.0 or npm audit v2 JSON. The request allows another 4 KiB for the wrapper. A successful import returns `201` even when the threshold fails. Use `status` (`passed`, `failed` or `reported`), `threshold` and `blocking` to decide how CI proceeds. Each summary keeps its original decision and severity counts. The server retains up to 100 redacted finding labels. `truncated` indicates that additional findings contributed to the totals.
+### Submit a security report
+
+Use a name of 1–100 characters. The optional top-level `commitSha` accepts 7–64 hexadecimal characters. Omit it for `run-checks`, which takes its commit from the run. Each format uses a different `report` value.
+
+| `format` | `report` |
+| --- | --- |
+| `run-checks` | An object containing only `runId`. The server reads the recorded checks from an eligible, passed browser or API run in this workspace. |
+| `har` | A browser-generated summary with `profile` (`web`, `api` or `sensitive`), `scopeKey`, `documents`, `apiResponses` and `checks`. Keep the HAR file local. |
+| `nessus` | An XML string containing one Nessus v2 report with at least one item per host and up to 20,000 items. The server counts each plugin once at its highest severity. |
+| `sarif` or `npm-audit` | A JSON object containing a SARIF 2.1.0 or npm audit v2 report. |
+
+For example, use a run ID from `GET /api/quality/security-runs` with `eligible: true`.
+
+```json
+{"name":"Checkout staging","format":"run-checks","report":{"runId":"run_id"}}
+```
+
+Response assessments require 1–20,000 responses. For HAR, send one row per profile check with `id`, `passed`, `failed` and `unavailable`. Counts must cover exactly the applicable responses, with zero unavailable. The browser computes `scopeKey` as a 64-character lowercase hex digest of the selected request scope. The server validates the submitted counts and computes the decision without contacting the site. The raw capture stays in the browser.
+
+Imported files must fit within 4 MiB. The encoded JSON request limit is 4 MiB plus 4 KiB, including escaped XML and metadata. A successful submission returns `201` even when the threshold fails. Use `status` (`passed`, `failed` or `reported`), `threshold` and `blocking` to decide how CI proceeds. Each summary keeps its original decision and severity counts. The server retains up to 100 redacted finding labels. `truncated` indicates that additional findings contributed to the totals.
+
+Nessus summaries include `hostCount` and each plugin’s `affectedHosts` count. Response assessments include `assessment` with the profile, response counts, `checkedRules` and `passedRules`. Each failed rule appears once in `findings` with a `failedResponses` count.
+
+Nessus plugin summaries also retain up to 20 exact CVE IDs from the report's `<cve>` elements. `cvesTruncated` marks a plugin with more IDs. Native network scan reports use `format: "network"`; they are generated by the scan worker and cannot be submitted through `POST /api/quality/security-reports`. `coverageComplete: false` means a port or TLS check was unavailable, so the result cannot pass or establish resolved findings.
+
+`GET /api/security-advisories/:reportId/:index` looks up the exact CVE IDs in one saved Nessus finding against the [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities). It requires a signed-in user session and returns bounded NVD CVSS and CISA KEV references, a lookup status and fetch time. The call is on demand and sends only the retained CVE IDs to NVD. External lookup failures return `unavailable` or `rate_limited`; they never alter the saved report or its threshold decision.
 
 The Security page compares complete reports with matching names, formats and workspace-specific `coverageKey` values. Each retained finding needs a unique `fingerprint`. A missing key, ambiguous match or truncated report leaves changes unclassified. The browser builds comparisons and evidence exports locally.
+
+### Native network scans and schedules
+
+These routes are available on self-hosted appliances. Reads require workspace access and API key `read` scope. Launching a scan or changing a schedule requires `runs:execute`, `quality:manage` and API key `admin` scope. Administrators configure exact targets with `QUALITY_LAB_NETWORK_TARGETS`; callers select only a target ID and cannot submit a host or port list. See [Native network scans](quality-lab#native-network-scans) and [Recurring network scans](security-scan-schedules).
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/quality/security-scans/capabilities` | Return `{ enabled, targets }` with each approved target's ID, name, host and ports. |
+| `GET /api/quality/security-scans` | Return the 50 most recent scan jobs in this workspace. |
+| `POST /api/quality/security-scans` | Send `{"targetId":"staging","authorized":true}`. Returns the queued scan with `201`. |
+| `GET /api/quality/security-scans/:id` | Return one scan with port observations, TLS status and findings when available. |
+| `POST /api/quality/security-scans/:id/cancel` | Send the scan's current `version` to cancel a queued or running scan. |
+| `GET /api/quality/security-schedules` | Return up to 200 recurring scan schedules. |
+| `POST /api/quality/security-schedules` | Send `{"targetId":"staging","intervalHours":24,"authorized":true}` and optional `name`. |
+| `PATCH /api/quality/security-schedules/:id` | Send the current `version` plus a changed field. Resuming or changing a target requires `authorized:true`. |
+
+Network scan jobs expose `queued`, `running`, `completed`, `failed` or `canceled` status. A completed job links to its redacted Security report through `reportId`. Its private detail includes the approved IP addresses and observed ports. The report's threshold is frozen when the scan completes. Native reports do not carry a commit SHA for release evidence.
+The report uses a stable alias for its name so an administrator's target display name cannot reveal an IP address through the redacted report endpoint. Scan history retains the configured display name for workspace members.
 
 ### Assign a finding
 

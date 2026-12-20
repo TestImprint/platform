@@ -31,6 +31,14 @@ function sarif(id, tools, key = identify()) {
   }));
   return report(id, parseSecurityReport("sarif", { version: "2.1.0", runs }, key));
 }
+function nessus(id, hosts, key = identify()) {
+  const body = hosts.map(([name, entries]) => {
+    const items = entries.map(([plugin, severity]) => `<ReportItem pluginID="${plugin}" severity="${severity}"/>`);
+    return `<ReportHost name="${name}">${items.join("")}</ReportHost>`;
+  }).join("");
+  const xml = `<NessusClientData_v2><Report name="${privateNote}">${body}</Report></NessusClientData_v2>`;
+  return report(id, parseSecurityReport("nessus", xml, key));
+}
 function unavailable(current, baseline) {
   const result = compareReports(current, baseline);
   assert.ok(result.reason, "Incomplete evidence needs a visible reason");
@@ -82,6 +90,26 @@ unavailable(sarif("missing", [first, second]), oldRules);
 unavailable(sarif("different", [first, second, ["private-driver-4", []]]), oldRules);
 unavailable(sarif("other", [first, second, third], identify("workspace-2")), oldRules);
 unavailable(audit("rotated", [["widget", "high"]], identify("rotated")), after);
+
+// A plugin can affect fewer hosts while the set of assessed hosts stays the same.
+const hostA = ["private-host-a", [[101, 4], [102, 1]]];
+const hostB = ["private-host-b", [[101, 2]]];
+const oldPlugins = nessus("previous", [hostA, hostB]);
+const newPlugins = nessus("current", [hostB, ["private-host-a", [[103, 3]]]]);
+assert.equal(oldPlugins.coverageKey, newPlugins.coverageKey);
+assert.equal(oldPlugins.findings[0].affectedHosts, 2);
+assert.deepEqual(compareReports(newPlugins, oldPlugins).items.map(f => [f.id, f.change, f.previous, f.affectedHosts]), [
+  ["Plugin 103", "new", undefined, 1], ["Plugin 101", "recurring", "critical", 1],
+  ["Plugin 102", "resolved", undefined, 1],
+]);
+const substituted = nessus("changed", [hostA, ["private-host-c", hostB[1]]]);
+assert.notEqual(substituted.findings[0].fingerprint, oldPlugins.findings[0].fingerprint);
+unavailable(substituted, oldPlugins);
+unavailable(nessus("partial", [hostA]), oldPlugins);
+unavailable(nessus("other-workspace", [hostA, hostB], identify("workspace-2")), oldPlugins);
+assert.doesNotMatch(JSON.stringify([oldPlugins, newPlugins]), /private-host|fixture-do-not-export/);
+const pluginSnapshot = evidenceSnapshot("demo", [], newPlugins, oldPlugins);
+assert.doesNotMatch(JSON.stringify(pluginSnapshot) + evidenceCsv(pluginSnapshot), /private-host|fixture-do-not-export|[a-f0-9]{64}/);
 
 const empty = audit("empty", []);
 assert.deepEqual(compareReports(empty, audit("older-empty", [])), { items: [], reason: null });

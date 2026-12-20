@@ -1,6 +1,6 @@
 {
   "name": "testimprint",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0-rc.6",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -58,9 +58,11 @@
     "test:release-contract": "node test/release-contract.mjs",
     "test:clean": "node test/clean.mjs",
     "test:quality": "node --import tsx test/quality-platform.mjs && npm run test:security-policy",
-    "test:security-policy": "node --import tsx test/security-policy.mjs && node --import tsx test/security-reports.mjs && node test/security-report-cli.mjs && npm run test:security-center",
+    "test:security-policy": "node --import tsx test/security-policy.mjs && node --import tsx test/security-har.mjs && node --import tsx test/security-reports.mjs && node --import tsx test/security-assessment.mjs && node test/security-report-cli.mjs && node --import tsx test/security-source-scan.mjs && npm run test:security-sbom && npm run test:security-center && npm run test:security-network",
+    "test:security-sbom": "node --import tsx test/security-sbom.mjs && node --import tsx test/security-sboms-api.mjs && node test/security-sbom-cli.mjs",
+    "test:security-network": "node --import tsx test/security-network-scan.mjs && node --import tsx test/security-network-api.mjs && node --import tsx test/security-scan-schedules.mjs && node --import tsx test/security-advisories.mjs",
     "test:security-center": "node --import tsx test/security-comparisons.mjs && node --import tsx test/security-hosted.mjs && node --import tsx test/security-defects.mjs && node --import tsx test/security-guidance.mjs && node --import tsx test/release-security.mjs",
-    "test:ui:security": "node --import tsx test/security-center-ui.mjs && node --import tsx test/release-security-ui.mjs",
+    "test:ui:security": "node --import tsx test/security-center-ui.mjs && node --import tsx test/security-scans-ui.mjs && node --import tsx test/security-sboms-ui.mjs && node --import tsx test/release-security-ui.mjs",
     "test:quality-verdict": "node --import tsx test/quality-verdict.mjs",
     "test:queue": "node --import tsx test/run-queue.mjs",
     "test:activation-triage": "node --import tsx test/activation-triage.mjs",

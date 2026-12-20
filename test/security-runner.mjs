@@ -27,11 +27,15 @@ const fixture = createServer((req, res) => {
   requests.push(req.url);
   if (req.url !== omitControl) res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Set-Cookie", "fixture=private-marker");
+  res.setHeader("Cache-Control", "private, no-store");
   if (req.url === "/data") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end('{"ready":true}');
   } else {
-    res.writeHead(200, { "Content-Type": "text/html", "Content-Security-Policy": "default-src 'self'; img-src data:" });
+    res.writeHead(200, {
+      "Content-Type": "text/html", "Content-Security-Policy": "default-src 'self'; img-src data:; frame-ancestors 'none'",
+      "Cross-Origin-Opener-Policy": "same-origin",
+    });
     res.end('<!doctype html><link rel="icon" href="data:,"><h1 id="ready">Ready</h1>');
   }
 });
@@ -54,7 +58,7 @@ try {
   const apiStep = { ...step, id: "read", action: "api", api: {
     method: "GET", url: targetUrl + "data", assertions: { status: 200, json: [{ path: "$.ready", operator: "equals", value: true }] },
   } };
-  const policy = { securityMode: "enforce", securityChecks: JSON.stringify(["nosniff", "csp"]) };
+  const policy = { securityMode: "enforce", securityChecks: JSON.stringify(["nosniff", "csp", "framing", "coop", "no-store"]) };
 
   async function run(steps, missingHeaderPath) {
     requests.length = 0;
@@ -84,10 +88,13 @@ try {
     assert.equal(security.documents, web);
     assert.equal(security.apiResponses, api);
     assert.equal(security.status, failed ? "failed" : "passed");
-    assert.doesNotMatch(JSON.stringify(security), /127\.0\.0\.1|private-marker|default-src|\/data/);
+    assert.doesNotMatch(JSON.stringify(security), /127\.0\.0\.1|private|default-src|frame-ancestors|same-origin|\/data/);
     assert.deepEqual(security.checks.find(check => check.id === "nosniff"),
       { id: "nosniff", passed: web + api - failed, failed, unavailable: 0 });
-    assert.equal(security.checks.find(check => check.id === "csp").passed, web);
+    for (const id of ["csp", "framing", "coop"]) {
+      assert.deepEqual(security.checks.find(check => check.id === id), { id, passed: web, failed: 0, unavailable: 0 });
+    }
+    assert.equal(security.checks.find(check => check.id === "no-store").passed, web + api);
     const verdict = await getQualityVerdict(workspaceId, result.id);
     assert.equal(verdict.terminal, true);
     assert.equal(verdict.status, failed ? "failed" : "passed");

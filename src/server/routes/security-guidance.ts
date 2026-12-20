@@ -3,6 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { aiProviderIds } from "../../lib/ai-settings";
 import type { Guidance, GuidancePreview } from "../../lib/security-guidance";
+import { SECURITY_REPORT_FORMATS } from "../../lib/security-formats";
+import { assessmentCheckForId, assessmentRules } from "../../lib/security-assessment";
 import { AIUnavailable, hostedSpecModel, resolveAI } from "../ai/config";
 import { requestStructured } from "../ai/provider";
 import { BudgetError } from "../ai/usage";
@@ -23,13 +25,14 @@ const approval = z.strictObject({
   provider: z.enum(aiProviderIds), model: z.string().min(1).max(160),
 });
 const summary = z.object({
-  format: z.enum(["sarif", "npm-audit"]),
+  format: z.enum(SECURITY_REPORT_FORMATS),
   findings: z.array(z.object({
     id: z.string(), severity: z.enum(["critical", "high", "moderate", "low", "info"]),
   })).max(100),
 });
 
 const local = {
+  infrastructure: "Look up the plugin ID in the original Nessus report. Review the suggested fix with the system owner. Verify the change with a new report covering the same hosts and policy.",
   dependency: "Check the affected package in the original advisory. Review the maintainer’s supported versions and test the smallest compatible update in a branch.",
   authorization: "Ask the feature owner which roles should have access. Review the server-side permissions and add tests for both permitted and denied actions.",
   validation: "Check where the application accepts or displays the affected data. Apply the framework’s validation and encoding controls at the appropriate boundary.",
@@ -37,6 +40,7 @@ const local = {
   rule: "Open the original CI result for the affected commit. Review the rule documentation with the code owner and record whether it applies to the shipped build.",
 };
 function category(format: string, rule: string) {
+  if (format === "nessus") return "infrastructure";
   if (format === "npm-audit") return "dependency";
   if (/^CWE-(?:269|284|285|639|862|863)$/i.test(rule)) return "authorization";
   if (/^CWE-(?:20|79|89|116)$/i.test(rule)) return "validation";
@@ -60,7 +64,9 @@ async function finding(workspace: string, reportId: string, index: string) {
   if (!item) throw new HTTPException(404, { message: "Finding not found." });
   const topic = category(format, item.id);
   return {
-    version: row.version, local: local[topic],
+    version: row.version,
+    local: (format === "har" || format === "run-checks") && assessmentCheckForId(item.id)
+      ? assessmentRules[assessmentCheckForId(item.id)!].remediation : local[topic],
     evidence: { format, severity: item.severity, category: topic },
   };
 }

@@ -2,6 +2,7 @@ import type { Prisma, Release } from "@prisma/client";
 import { z } from "zod";
 import type { ReleaseSecurityGate } from "../lib/release-api";
 import { VULNERABILITY_THRESHOLDS } from "../lib/security-policy";
+import { SECURITY_REPORT_FORMATS } from "../lib/security-formats";
 import { prisma } from "./db";
 
 const commitSha = z.string().trim().regex(/^[a-f0-9]{7,64}$/i, "Enter the exact commit SHA used by CI.").toLowerCase();
@@ -12,7 +13,7 @@ export const releaseSecurityInput = z.object({
 
 const count = z.number().int().nonnegative().max(20_000);
 const summary = z.object({
-  format: z.enum(["npm-audit", "sarif"]),
+  format: z.enum(SECURITY_REPORT_FORMATS),
   commitSha: commitSha.nullable(),
   threshold: z.enum(VULNERABILITY_THRESHOLDS),
   blocking: count,

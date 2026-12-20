@@ -72,6 +72,7 @@ export function requiredApiScope(method: string, path: string): ApiKeyScope {
   if ((method === "GET" || method === "HEAD") && /^\/api\/integrations\/events\/?$/.test(path)) return "read";
   if (/^\/api\/(?:github-app|integrations|auth\/api-keys|quality\/admin|workspaces\/dashboard)(?:\/|$)/.test(path)) return "admin";
   if (method === "GET" || method === "HEAD") return "read";
+  if (/^\/api\/quality\/security-(?:scans|schedules)(?:\/|$)/.test(path)) return "admin";
   if (/^\/api\/(?:locations|workspaces|quality\/(?:policy|security-policy|notifications|suites\/[^/]+\/execution)|environments\/[^/]+\/variables\/[^/]+\/reveal)(?:\/|$)/.test(path)) return "admin";
   if (/^\/api\/quality\/clusters\/[^/]+\/rerun\/?$/.test(path)) return "run";
   if (/^\/api\/test-cases(?:\/|$)/.test(path)) return "write";

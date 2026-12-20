@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { button, Modal, primary } from "@/components/case-library/ui";
 import { aiProviders } from "@/lib/ai-settings";
 import { fetchJson } from "@/lib/fetch-json";
+import { reportFormatNames } from "@/lib/security-formats";
 import type { Guidance, GuidancePreview } from "@/lib/security-guidance";
 
 type Props = { reportId: string; index: number; workspaceId: string };
@@ -42,7 +43,7 @@ function Review({ workspaceId, reportId, index, close }: Props & { close: () => 
       {data && !preview.isError && <div className="grid min-w-0 gap-4 leading-6">
         <section>
           <h3 className="flex flex-wrap gap-2 text-xs font-semibold text-cyan-200">
-            <span>{data.evidence.format === "sarif" ? "SARIF" : "npm audit"}</span>
+            <span>{reportFormatNames[data.evidence.format]}</span>
             <span className="capitalize">{data.evidence.category}</span>
             <span className="capitalize">{data.evidence.severity} severity</span>
           </h3>

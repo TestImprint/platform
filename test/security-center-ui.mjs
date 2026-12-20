@@ -18,6 +18,8 @@ function fixture(vulnerabilities) {
 await withHostedAuth("production", async ({ prisma }) => {
   const { createApp } = await import("../src/server/app.ts");
   const { createSessionToken } = await import("../src/server/auth.ts");
+  const { freezeFlowDefinition } = await import("../src/server/definitions.ts");
+  const { createSecurityCollector } = await import("../src/lib/security-policy.ts");
   const output = process.env.UI_SCREENSHOT_DIR;
   const errors = [];
   let server, browser;
@@ -48,6 +50,7 @@ await withHostedAuth("production", async ({ prisma }) => {
       }
     }
     await page.goto(origin + "/dashboard/security");
+    await expect(button("Scans")).toHaveCount(0);
     await expect(main.getByRole("heading", { name: "Bring in your first report" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Security", exact: true }).first()).toBeVisible();
     await capture("empty");
@@ -59,6 +62,18 @@ await withHostedAuth("production", async ({ prisma }) => {
     await button("Save threshold").click();
     await expect(main.getByText("Threshold saved.")).toBeVisible();
     await capture("policy");
+    const flow = await prisma.flow.create({ data: {
+      workspaceId: workspace.id, userId: owner.id, name: "Recorded checkout", steps: "[]",
+    } });
+    const frozen = await freezeFlowDefinition(prisma, workspace.id, flow.id, owner.id);
+    const collector = createSecurityCollector(JSON.parse(frozen.executionDefinition).qualityPolicy);
+    const targetUrl = "https://checkout.example.test/private-fixture";
+    // A completed API flow has no document observations for its default CSP check.
+    collector.observe("api", targetUrl, {});
+    const recorded = await prisma.run.create({ data: {
+      ...frozen, workspaceId: workspace.id, userId: owner.id, flowId: flow.id, targetUrl,
+      status: "passed", qualityFinalizedAt: new Date(), commitSha: "abcdef0123", metrics: JSON.stringify({ security: collector.report() }),
+    } });
     const name = "Checkout dependencies";
     const sample = { "demo-network": "high", "demo-stream": "moderate", "demo-locale": "low" };
     const variants = [
@@ -73,6 +88,8 @@ await withHostedAuth("production", async ({ prisma }) => {
       expect(result.status()).toBe(201);
     }
     await button("Import report").click();
+    await expect(main.getByRole("link", { name: /Download source scanner/ }))
+      .toHaveAttribute("href", "/testimprint-source-scan.mjs");
     await main.getByLabel("Report format").selectOption("npm-audit");
     await main.getByLabel("Report name").fill(name);
     await main.getByLabel("Commit SHA").fill("cafe0123456789abcdef0123456789abcdef1234");
@@ -134,8 +151,90 @@ await withHostedAuth("production", async ({ prisma }) => {
     await page.getByRole("link", { name: /Security defect assigned to you/ }).click();
     await expect(main.locator('li[aria-current="true"]')).toContainText("demo-parser");
     await expect(main.locator('li[aria-current="true"]')).toBeInViewport();
+
+    const form = main.getByRole("form", { name: "New assessment" });
+    const reportPicker = main.getByRole("combobox", { name: "Report", exact: true });
+    async function assess(title) {
+      await form.getByLabel("Assessment name").fill(title);
+      const completed = page.waitForResponse(response =>
+        response.url() === origin + "/api/quality/security-reports" && response.request().method() === "POST");
+      await button("Run assessment").click();
+      const response = await completed;
+      expect(response.status()).toBe(201);
+      const saved = await response.json();
+      expect(saved.total).toBe(1);
+      await expect(reportPicker).toHaveValue(saved.id);
+      await expect(main.getByText("Threshold failed")).toBeVisible();
+      await expect(main.getByText("1 failed response", { exact: true })).toBeVisible();
+      return { saved, sent: response.request().postDataJSON() };
+    }
+    await button("New assessment").click();
+    await expect(button("Run assessment")).toBeDisabled();
+    await form.getByLabel("HAR file", { exact: true }).setInputFiles({
+      name: "private-checkout.har", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ log: { version: "1.2", entries: [{
+        _resourceType: "fetch", request: { method: "GET", url: targetUrl + "?auth=private-value" },
+        response: { status: 200, headers: [
+          { name: "X-Content-Type-Options", value: "nosniff" }, { name: "Set-Cookie", value: "private-cookie" },
+        ], content: { mimeType: "application/json", text: "private-body" } },
+      }] } })),
+    });
+    await expect(form.getByLabel("Assessment profile")).toHaveValue("api");
+    await expect(form.getByLabel("Origin")).toHaveValue("https://checkout.example.test");
+    await capture("assessment");
+    const har = await assess("Checkout API");
+    expect(har.sent.format).toBe("har");
+    expect(JSON.stringify(har.sent)).not.toMatch(/private-|checkout\.example|cookie|headers|content-type-options/i);
+    await expect(main.getByText(/Response check · Strict transport security/)).toBeVisible();
+    await button("Remediation").click();
+    await expect(dialog.getByText(/Strict-Transport-Security/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await button("New assessment").click();
+    await button("Test run").click();
+    await form.getByRole("combobox", { name: "Test run" }).selectOption(recorded.id);
+    await expect(form.getByLabel("Commit SHA")).toHaveCount(0);
+    await expect(form.getByText("No pages", { exact: true })).toBeVisible();
+    const run = await assess("Checkout recorded");
+    expect(run.sent).toEqual({ name: "Checkout recorded", format: "run-checks", report: { runId: recorded.id } });
+    expect(run.saved.commitSha).toBe(recorded.commitSha);
+    expect(run.saved.assessment.checkedRules).toBe(2);
+    await expect(main.getByText(/Response check · Content type protection/)).toBeVisible();
+    await reportPicker.selectOption(har.saved.id);
+    await expect(main.getByText(/Response check · Strict transport security/)).toBeVisible();
+    await capture("assessment-result");
+    const nessus = await page.request.post(origin + "/api/quality/security-reports", { data: {
+      format: "nessus", name: "Infrastructure", report: `<NessusClientData_v2><Report name="fixture"><ReportHost name="example.test">
+        <ReportItem pluginID="101" severity="3"><cve>CVE-2024-1234</cve></ReportItem>
+      </ReportHost></Report></NessusClientData_v2>`,
+    } });
+    expect(nessus.status()).toBe(201);
+    const nessusReport = await nessus.json();
+    let advisoryRequests = 0;
+    await page.route(url => url.pathname === `/api/security-advisories/${nessusReport.id}/0`, route => {
+      advisoryRequests++;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        status: "available", source: "NVD CVE API 2.0", fetchedAt: "2026-12-20T12:00:00.000Z",
+        cves: ["CVE-2024-1234"], cvesTruncated: false,
+        advisories: [{ id: "CVE-2024-1234", status: "found",
+          reference: { source: "NVD", url: "https://nvd.nist.gov/vuln/detail/CVE-2024-1234" },
+          cvss: { version: "3.1", baseScore: 8.8, baseSeverity: "HIGH", source: "NVD" },
+          kev: { status: "listed", dateAdded: "2025-01-01", dueDate: "2025-02-01",
+            reference: { source: "CISA KEV", url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog" } },
+        }],
+      }) });
+    });
+    await page.goto(origin + "/dashboard/security?report=" + nessusReport.id);
+    await expect(button("Advisories")).toBeVisible();
+    expect(advisoryRequests).toBe(0, "Advisories should load only when opened");
+    await button("Advisories").click();
+    await expect(dialog.getByText(/NVD score: 8.8/)).toBeVisible();
+    await expect(dialog.getByText(/CISA KEV: Listed/)).toBeVisible();
+    await expect(dialog.getByText(/do not prove that this finding affects the local system/)).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "View on NVD" })).toHaveAttribute("href", "https://nvd.nist.gov/vuln/detail/CVE-2024-1234");
+    await expect(dialog.getByRole("link", { name: "View KEV source" })).toHaveAttribute("href", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog");
+    expect(advisoryRequests).toBe(1);
     expect(errors).toEqual([]);
-    console.log("Security dashboard passed import, comparison, controls, assignment, local guidance, downloads and responsive layouts.");
+    console.log("Security dashboard passed assessments, imports, comparison, controls, assignment, lazy Nessus advisories, downloads and responsive layouts.");
   } catch (error) {
     if (output && browser?.contexts()[0]?.pages()[0]) await browser.contexts()[0].pages()[0].screenshot({ path: join(output, "security-error.png") });
     throw error;

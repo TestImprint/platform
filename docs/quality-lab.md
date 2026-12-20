@@ -65,7 +65,44 @@ Each apply action is journaled before its request, with a stable per-job/phase i
 
 ## Security dashboard
 
-Open **Security** in the workspace sidebar. Choose **Import report** for an existing dependency or code analysis report, or **Policy** to configure passive checks on future runs. Keep external analysis in your own CI or runner environment.
+Open **Security** in the workspace sidebar. Choose **New assessment** to review recorded HTTP responses, **Import report** for an existing Nessus, SARIF or npm audit report, or **Policy** to configure checks on future runs. Creating assessments and importing reports require **Execute runs** permission (`runs:execute`).
+
+On a self-hosted appliance, a member with **Manage quality** can use **Scans** for approved network targets and open **Active ZAP scans** for application spidering. Both require **Execute runs** and **Manage quality** permissions. ZAP runs in Quality Lab with an administrator-approved target origin, and its results stay in the Quality Lab job history.
+
+### Native network scans
+
+An appliance administrator configures `QUALITY_LAB_NETWORK_TARGETS` as a JSON object keyed by workspace ID. Each target has a stable ID, display name, hostname or IP address, and explicit TCP ports. Hostnames also require the complete set of expected IP addresses. For example:
+
+```sh
+QUALITY_LAB_NETWORK_TARGETS='{"YOUR_WORKSPACE_ID":[{"id":"staging","name":"Staging web","host":"staging.example.test","addresses":["203.0.113.10"],"ports":[443,8443],"tlsPorts":[443,8443]}]}'
+```
+
+The address in this example is illustrative. Replace it with an address that DNS currently returns for your approved host. Literal IP targets omit `addresses`. Configure at most 100 targets per workspace, 32 ports and four pinned addresses per target. `tlsPorts` selects which configured ports receive a TLS handshake; omit it for the scanner's common TLS port defaults or set it to an empty list to disable TLS checks. Approve only systems that your organization owns or has permission to assess.
+
+Open **Security → Scans**, select an approved target, confirm authorization and choose **Run scan**. The scanner connects only to the configured address and TCP ports. It sends no application payload, resolves a hostname once, requires every DNS answer to match the pinned set, and uses that address for every connection. Each probe has a three-second limit. A scan allows four concurrent probes and 120 seconds overall. The job queue supports cancellation and at most one running job per workspace.
+
+Results include open, closed and filtered TCP ports plus certificate validity, trust, hostname and negotiated TLS protocol where a TLS handshake completes. They do not claim that an open port or a service banner is a vulnerability. A completed scan creates a redacted **Network scan** report in Findings. The report retains severity counts and stable workspace-specific fingerprints, while the private scan detail shows addresses and port evidence. The report is marked **Coverage incomplete** if a port is filtered or a configured TLS handshake cannot be assessed; incomplete reports cannot establish resolved findings or a passing threshold. Native reports have no commit SHA, so they cannot satisfy a commit-bound release evidence requirement.
+
+The native engine currently checks the configured assets and ports. It does not discover hosts across a subnet, log into operating systems, fingerprint products and versions, run exploit plugins or infer CVEs from exposed services. Imported Nessus CVEs and NVD lookups are separate evidence from the native scan.
+
+Use the schedule controls on the same page for 24 to 720 hour recurring scans. A schedule rechecks the creator's permissions and the target configuration before each launch. See [Recurring network scans](security-scan-schedules.md) for the API and pause behavior. Native scans and schedules are self-hosted features.
+
+### Assess recorded responses
+
+Open **New assessment** and choose a source. TestImprint evaluates HTTPS and response headers without contacting the site. Results cover only the recorded responses and the selected rules.
+
+- **HAR file**. Open TestImprint over HTTPS or localhost. Choose a HAR 1.2 export from your browser’s Network panel, up to 32 MiB and 20,000 entries. Select one origin and a profile. You can supply the exact commit SHA for a release.
+- **Test run**. Select a finalized, functionally passed browser or API test from the recent runs. The assessment uses the response checks recorded for that run and its commit SHA when available. If no run qualifies, enable [automated response checks](#automated-response-checks) and complete a run. You need complete observations for the applicable checks and at most 20,000 responses.
+
+| HAR profile | Responses and checks |
+| --- | --- |
+| Web application | Requires a page. Checks HTTPS, content type protection and strict transport security on pages and API responses. Also checks the page’s content security policy, referrer policy, frame restrictions and opener isolation. |
+| API | Checks HTTPS, content type protection and strict transport security on API responses only. |
+| Sensitive application | Adds a no-store requirement for each page and API response to the web checks. For an API-only capture, it skips page checks. |
+
+The HAR reader considers successful HTTP(S) page and API responses with a 2xx status. It skips redirects, failed requests and static assets. The file stays in your browser. TestImprint receives the profile, counts, a digest of the request scope, the assessment name and any commit SHA you enter. The browser omits URLs, headers, cookies and bodies from the submission. Keep sensitive details out of names.
+
+Review **Check preview**, enter an **Assessment name** and select **Run assessment**. Each failed rule counts as one finding, with the number of responses that failed it. HTTPS failures are high severity. Referrer policy and opener isolation failures are low. The other rules are moderate. A finding at or above the workspace report threshold fails the assessment unless **Report only** is selected. This decision leaves the original test result unchanged.
 
 ### Review changes
 
@@ -73,9 +110,11 @@ In **Findings**, choose a report and an earlier baseline under **Compare with**.
 
 - **New** findings appear only in the selected report.
 - **Recurring** findings appear in both reports. Check for changes in severity.
-- **Resolved** means the package or rule is absent from the selected report. Confirm that the analysis covered the same scope before closing a defect.
+- **Resolved** means the finding is absent from the selected report. Confirm that the analysis covered the same scope before closing a defect.
 
-TestImprint compares packages for npm audit and tool/rule pairs for SARIF. It skips comparisons when either summary is incomplete, stable identifiers are missing, or the tool set or comparison key changed. The threshold still uses the full report counts.
+TestImprint compares packages for npm audit, tool/rule/primary-location identities for location-bearing SARIF results, tool/rule pairs for SARIF results without a physical location, plugin IDs for Nessus and endpoint-specific TLS findings for native network scans. When supplied, a SARIF scan-scope digest also participates in comparison coverage. A Nessus comparison requires the same set of hosts. Native scan comparisons require the same approved target configuration and complete observations. Confirm that the original scans used equivalent policies.
+
+Response assessments compare rules. Reuse the same HAR profile and set of request types, methods, origins and paths. Query strings and repeated requests do not affect the comparison scope. For test runs, use the same flow, flow definition, target origin and path, and checks. TestImprint skips comparisons when coverage changes, either summary is incomplete or stable identifiers are missing. The threshold still uses the full report counts.
 
 Choose **Create defect** to assign a finding to a workspace member. The assignee can open the highlighted finding from the notification bell. Select its status to reassign, resolve or reopen it. Matching findings with stable identifiers in the same series share the defect. A status change leaves the original report verdict intact.
 
@@ -87,33 +126,79 @@ Use **Evidence** to download CSV or JSON for a review. The export includes the s
 
 ## Vulnerability reports
 
-Open **Security → Import report**. Pick a format, enter a name, optionally supply the commit SHA, and upload a file or paste JSON. You need **Execute runs** permission (`runs:execute`). Workspace members can review the 20 latest summaries.
+Open **Security → Import report**. Pick a format, enter a name, optionally supply the commit SHA, and upload a file or paste JSON or XML. Review the source for secrets before submitting it to TestImprint. Workspace members can review the 20 latest summaries.
 
 | Existing report | What counts as a finding |
 | --- | --- |
 | npm audit v2 JSON | One affected package. Package names, severities and metadata totals must agree. |
-| SARIF 2.1.0 JSON | One distinct rule per tool, at its highest reported severity. Use inline driver rules and explicit results. External files are unsupported. |
+| SARIF 2.1.0 JSON | One distinct result per tool, rule and primary physical location, at its highest reported severity. Results without a physical location count once per tool and rule. Use inline driver rules and explicit results. External files are unsupported. |
+| Nessus v2 XML (`.nessus`) | One plugin ID at its highest severity across all hosts and ports. The summary shows the distinct host count and how many hosts each plugin affected. |
 
-Reports must fit within 4 MiB. Include no more than 20,000 packages or 20,000 combined SARIF rules and results across at most 100 runs. A completed report can have zero findings. A missing results list or an explicitly failed tool execution is rejected. A passing result means the submitted evidence stayed below the selected threshold. It cannot prove complete coverage.
+TestImprint reads an existing Nessus export offline. It does not start Nessus or contact the hosts. Choose one `NessusClientData_v2` report with at least one item per host and no more than 20,000 items in total. Severity codes 0 through 4 map to info, low, moderate, high and critical. The summary retains up to 20 exact CVE IDs supplied by each plugin, with a truncation indicator. TestImprint discards host names, host properties, service details, policy text and plugin output. Keep the original report for investigating a plugin ID. The importer follows [Tenable's published export structure](https://developer.tenable.com/docs/export-file-formats) and [Nessus v2 severity codes](https://static.tenable.com/documentation/nessus_v2_file_format.pdf).
 
-**Report threshold** defaults to **High**. Anyone with `quality:manage` can set the threshold for future submissions or choose **Report only**. A finding at or above the selected level fails that report. SARIF security scores of at least 9, 7 and 4 map to critical, high and moderate. Lower positive scores map to low. Without scores, error, warning and note map to high, moderate and low. The summary keeps counts and up to 100 short package or rule identifiers. Unsupported identifiers are replaced with numbered labels. TestImprint discards source snippets, paths, messages and the raw report. Keep secrets out of names and commit labels.
+For a Nessus finding with CVE IDs, choose **Advisories** to look up those exact IDs in the [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities). This sends the listed CVE IDs to NVD on demand. The response shows NVD CVSS data and whether NVD includes CISA KEV metadata. The lookup is bounded, cached for 15 minutes, and optional `NVD_API_KEY` improves the available request rate. NVD data is reference information; a CVE in an imported report or a high CVSS score does not independently verify that your installed version is affected. Advisory lookups never change the stored finding severity, threshold result or defect status.
+
+Reports must fit within 4 MiB. The encoded JSON request, including escaped XML and metadata, must fit within 4 MiB plus 4 KiB. Include no more than 20,000 npm packages or 20,000 combined SARIF rules and results across at most 100 runs. A completed JSON report can have zero findings. A missing results list or an explicitly failed tool execution is rejected. A passing result means the submitted evidence stayed below the selected threshold. It cannot prove complete coverage.
+
+**Report threshold** defaults to **High**. Anyone with `quality:manage` can set the threshold for future submissions or choose **Report only**. A finding at or above the selected level fails that report. SARIF security scores of at least 9, 7 and 4 map to critical, high, and moderate. Lower positive scores map to low. Without scores, error, warning and note map to high, moderate and low. The summary keeps counts and up to 100 short package, finding or plugin identifiers. Location-bearing SARIF findings receive opaque workspace-specific comparison fingerprints. Unsupported identifiers are replaced with numbered labels. TestImprint discards source snippets, paths, messages and the raw report. Keep secrets out of names and commit labels.
 
 ### Automate with CI
 
 Download the [CI helper](/testimprint-security-report.mjs) from the appliance and keep a reviewed copy in your build repository. Use Node.js 22 or later. In a trusted CI job, configure `TESTIMPRINT_API_URL` with the HTTPS origin of TestImprint and supply `TESTIMPRINT_API_KEY` from your secret store. Use a workspace key with **write** scope. For an internal CA, set `NODE_EXTRA_CA_CERTS` to the verified CA certificate file.
+
+#### Scan source in CI
+
+Download the [first-party source scanner](/testimprint-source-scan.mjs) and keep a reviewed copy beside the CI helper. It checks supported source secrets and Dockerfile configuration in the same local scan. After checking out the repository, choose a new output path outside the source tree for each scan, then submit its SARIF report with the helper:
+
+```sh
+scan_dir="$(mktemp -d)"
+node testimprint-source-scan.mjs . "$scan_dir/source-security.sarif"
+node testimprint-security-report.mjs sarif "$scan_dir/source-security.sarif" "Checkout main source security" "$GIT_SHA"
+```
+
+Use a stable report name that is unique to the repository and scan scope, then reuse it across builds. The scanner's scope digest covers eligible relative file paths only, so repositories with the same file layout need distinct report names to keep their comparison series separate. This expanded scanner uses a new SARIF tool version, so its first report starts a new comparison series from older secret-only scans.
+
+The scanner checks conservative GitHub, Stripe live, Slack and AWS `AKIA`/`ASIA` access-key ID patterns plus PEM private-key blocks, including encrypted key headers. It scans current eligible text files, including `.env*` and `.pem` files. In that eligible tree, it recognizes files named `Dockerfile` or `Dockerfile.*` and checks three Dockerfile configuration categories:
+
+1. `ARG` and `ENV` names that suggest credentials. Docker warns that build arguments and image environment variables can expose secrets; use [build secret mounts](https://docs.docker.com/reference/build-checks/secrets-used-in-arg-or-env/) instead.
+2. The final `USER` declaration in the final image stage explicitly sets `root` or UID `0`. A missing `USER` is not flagged; the check does not infer the user inherited from a base image or an earlier named stage. Docker's [`USER` reference](https://docs.docker.com/reference/dockerfile/#user) explains the stage's default runtime user.
+3. A static remote file `ADD` using plain HTTP, even if it declares a checksum, or HTTPS without a declared `--checksum=sha256:<64 hex>` digest. The scanner checks the declaration; Docker verifies the content during a build. See Docker's [build input policy examples](https://docs.docker.com/build/policies/inputs/) and [`ADD --checksum` reference](https://docs.docker.com/reference/dockerfile/#add---checksum).
+
+The scanner skips Git history, symlinks, known binary formats, and generated or vendor directories such as `dist` and `node_modules`. SARIF includes relative file paths, line numbers and rule IDs for triage, but no matched values, Dockerfile arguments, remote URLs or source snippets. Source files and matched values stay on the CI runner. The helper uploads the SARIF metadata; TestImprint discards paths and the raw report after retaining severity counts, rule labels and opaque comparison fingerprints.
+
+The output path must not already exist. A complete scan exits with **0** even when it finds matches; the helper applies the workspace threshold. An incomplete scan exits with **2** and writes no new report. Scans are bounded to 10,000 files, 2 MiB per file, 64 MiB of source, 1,000 findings and 30 seconds. A report verdict applies the workspace threshold to this limited evidence. A clean report does not verify the built image, runtime behavior, Kubernetes or Terraform configuration, other secret formats, or vulnerable code paths. Git-like remote `ADD` sources, dynamic `ADD` operands, `ONBUILD`, and ambiguous targeted Dockerfile syntax make the scan incomplete instead of producing a clean report.
+
+#### Submit an existing report
 
 Run one of these commands after your CI job produces the corresponding report. The commit argument is optional.
 
 ```sh
 node testimprint-security-report.mjs npm-audit audit.json "Dependencies" "$GIT_SHA"
 node testimprint-security-report.mjs sarif results.sarif "Code review" "$GIT_SHA"
+node testimprint-security-report.mjs nessus results.nessus "Staging infrastructure" "$GIT_SHA"
 ```
 
 The helper exits with **0** for passed or report-only, **1** for a threshold failure and **2** if the report cannot be read, submitted or evaluated. Keep a nonzero exit blocking in CI. Each job uses the decision returned for its own submission. Report uploads do not change unrelated runs or release decisions.
 
+## Dependency inventories
+
+Open **Security → Dependencies** to import a [CycloneDX JSON](https://cyclonedx.org/docs/latest/json/) software bill of materials from a build. TestImprint accepts versions 1.6 and 1.7, up to 4 MiB and 2,000 component records including nested components. Enter a stable, repository-specific inventory name and the exact commit SHA if available. The workspace keeps component and ecosystem counts, safe labels or aliases, and encrypted identities for eligible npm packages. It discards the original SBOM. Review the file before upload because it may contain internal package names or other metadata.
+
+An SBOM is **inventory evidence**. Its component list does not establish that the dependency graph is complete or that a package is vulnerable or safe. Inventories have no passed or failed threshold and cannot satisfy a release security gate. Continue importing vulnerability-bearing npm audit or SARIF reports separately.
+
+Only components with an exact, unqualified, versioned npm package URL whose package name and version agree with the component fields are eligible for OSV lookup. Other ecosystems remain in the inventory without advisory assessment. For an eligible component, select **Review package identity** to see its exact name and version in your signed-in session. This review does not contact OSV. Check the disclosure box, then select **Check OSV** to send that one exact npm package and version to the [OSV API](https://google.github.io/osv.dev/post-v1-query/). The lookup is on demand and returns advisory IDs and links without changing the saved inventory or any release verdict. An unavailable lookup or no returned advisories does not prove the package is safe.
+
+For CI, download the [SBOM import helper](/testimprint-security-sbom.mjs) and run it after your build produces CycloneDX JSON. Use the HTTPS origin and a workspace API key with **write** scope, as for the report helper:
+
+```sh
+node testimprint-security-sbom.mjs sbom.json "Checkout main inventory" "$GIT_SHA"
+```
+
+The helper exits with **0** when the inventory is saved and **2** for input or delivery errors. It confirms the returned inventory ID and component count. The helper does not produce a vulnerability gate decision.
+
 ## Automated response checks
 
-Open **Security → Policy**. Select **Report only** first, choose the expectations for your application and select **Save run checks**. Use **Enforce** when missing or failed checks should block the quality verdict. **Off** is the default. This setting affects new runs, including schedules. Retries use the original snapshot.
+Open **Security → Policy**. Select **Report only** first, choose the expectations for your application and select **Save run checks**. Use **Enforce** when missing or failed checks should block the quality verdict. The default remains **Off** with HTTPS, content type protection and Content Security Policy preselected. This setting affects new runs, including schedules. Retries use the original snapshot.
 
 The runner uses responses from ordinary top-level HTTP(S) page navigations and explicit API steps. It sends no additional requests. Redirect hops, embedded frames and setup or cleanup requests are excluded. The check summary stores counts without header values, URLs, cookies or bodies. Standard test evidence follows its own retention policy.
 
@@ -121,6 +206,9 @@ The runner uses responses from ordinary top-level HTTP(S) page navigations and e
 | --- | --- |
 | HTTPS, content type protection, strict transport security | Documents and API steps. Check for HTTPS, `X-Content-Type-Options: nosniff`, or HTTPS with a positive HSTS max-age, respectively. |
 | Content Security Policy and Referrer Policy | Documents only. Check for a nonempty response header. A report-only CSP does not count. Presence does not evaluate the individual directives. |
+| Frame restrictions (`framing`) | Documents only. Require an enforced CSP `frame-ancestors 'none'` or `frame-ancestors 'self'`. If the directive is absent, accept `X-Frame-Options` set to `DENY` or `SAMEORIGIN`. |
+| Opener isolation (`coop`) | Documents only. Require `Cross-Origin-Opener-Policy: same-origin`. A report-only policy does not count. |
+| Prevent response storage (`no-store`) | Documents and API steps. Choose this for sensitive flows where every response should include `Cache-Control: no-store` without `must-understand`. |
 
 See **Security → Run checks** or open a run to review the counts. If no selected check applies or an observation is missing, the result cannot pass. An API-only flow needs at least one API-compatible expectation. Upgrade private connectors to collect evidence before enforcing. Imported test outcomes and native device runs are excluded. A functional pass can still have a failed quality verdict.
 

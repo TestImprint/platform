@@ -1,4 +1,5 @@
 import { SECURITY_CHECKS } from "@/lib/security-policy";
+import { reportFormatNames } from "@/lib/security-formats";
 import { evidenceSnapshot, evidenceCsv, type ImportedReport, type RunEvidence } from "@/lib/security-center";
 
 export default function Evidence({ workspaceId, runs, current, base }: {
@@ -24,7 +25,7 @@ export default function Evidence({ workspaceId, runs, current, base }: {
     </div>
     <div className="sc-snapshot">
       <h3>{current?.name || "No imported report selected"}</h3>
-      {current && <p>{current.format === "sarif" ? "SARIF" : "npm audit"} · {new Date(current.createdAt).toLocaleString()} · {current.total} findings · {current.blocking} blocking · {current.status}</p>}
+      {current && <p>{reportFormatNames[current.format]} · {new Date(current.createdAt).toLocaleString()} · {current.total} findings · {current.blocking} blocking · {current.status}</p>}
       {current?.commitSha && <code>{current.commitSha}</code>}
       {current && <p>{snapshot.comparison}{base ? " · Baseline from " + new Date(base.createdAt).toLocaleString() : ""}</p>}
     </div>

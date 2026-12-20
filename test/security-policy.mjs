@@ -6,19 +6,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSecurityCollector, securityForPolicy } from "../src/lib/security-policy.ts";
 
-const all = ["https", "nosniff", "csp", "referrer", "hsts"];
+const all = ["https", "nosniff", "csp", "referrer", "hsts", "framing", "coop", "no-store"];
 const policy = { securityMode: "enforce", securityChecks: all };
 const targetUrl = "https://fixture.example.test/never-store-this?token=fixture-private";
 const compliant = {
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=300; includeSubDomains",
-  "content-security-policy": "default-src 'self'",
+  "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
+  "cross-origin-opener-policy": 'same-origin; report-to="fixture-private"',
+  "cache-control": "private, no-store",
   "set-cookie": "session=fixture-private",
 };
 const check = (report, id) => report.checks.find(entry => entry.id === id);
 assert.equal(createSecurityCollector({}), undefined);
 assert.equal(createSecurityCollector({ ...policy, securityMode: "off" }), undefined);
+assert.deepEqual(createSecurityCollector({ securityMode: "report" }).report().checks.map(row => row.id),
+  ["https", "nosniff", "csp"], "strict response checks are opt-in");
 const collector = createSecurityCollector(policy);
 assert.equal(collector.report().status, "unavailable");
 collector.observe("document", targetUrl, compliant);
@@ -30,7 +34,39 @@ assert.equal(passed.apiResponses, 1);
 assert.equal(check(passed, "nosniff").passed, 2);
 assert.equal(check(passed, "csp").passed, 1);
 assert.equal(check(passed, "referrer").passed, 1);
-assert.doesNotMatch(JSON.stringify(passed), /fixture|never-store|default-src|session|no-referrer|max-age/);
+assert.equal(check(passed, "framing").passed, 1);
+assert.equal(check(passed, "coop").passed, 1);
+assert.equal(check(passed, "no-store").passed, 2);
+assert.doesNotMatch(JSON.stringify(passed), /fixture|never-store|default-src|session|no-referrer|max-age|same-origin|private/);
+
+function expectHeader(id, headers, expected, kind = "document") {
+  const probe = createSecurityCollector({ securityMode: "report", securityChecks: [id] });
+  probe.observe(kind, targetUrl, headers);
+  assert.equal(probe.report().status, expected, id + " " + JSON.stringify(headers));
+}
+for (const headers of [
+  { "X-Frame-Options": "deny" },
+  { "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "default-src 'self'" },
+  { "Content-Security-Policy": "default-src 'self'; FRAME-ANCESTORS 'self'; frame-ancestors *" },
+  { "Content-Security-Policy": "frame-ancestors *, frame-ancestors 'none'" },
+]) expectHeader("framing", headers, "passed");
+for (const headers of [
+  { "Content-Security-Policy-Report-Only": "frame-ancestors 'none'" },
+  { "Content-Security-Policy": "default-src 'none'; frame-src 'none'" },
+  { "Content-Security-Policy": "frame-ancestors 'self' https://example.test", "X-Frame-Options": "DENY" },
+  { "Content-Security-Policy": "frame-ancestors *; frame-ancestors 'none'" },
+  { "X-Frame-Options": "ALLOW-FROM https://example.test" },
+]) expectHeader("framing", headers, "failed");
+expectHeader("coop", { "Cross-Origin-Opener-Policy": "same-origin" }, "passed");
+for (const value of ["unsafe-none", "same-origin-allow-popups", "same-origin, unsafe-none", "same-origin; invalid="]) {
+  expectHeader("coop", { "Cross-Origin-Opener-Policy": value }, "failed");
+}
+expectHeader("coop", { "Cross-Origin-Opener-Policy-Report-Only": "same-origin" }, "failed");
+for (const id of ["framing", "coop"]) expectHeader(id, compliant, "unavailable", "api");
+expectHeader("no-store", { "Cache-Control": 'private="x-a,x-b", NO-STORE, max-age=0' }, "passed", "api");
+for (const value of ["private, no-cache", "x-no-store", "no-store=true", 'private="a,no-store,b"', "must-understand, no-store"]) {
+  expectHeader("no-store", { "Cache-Control": value }, "failed", "api");
+}
 const incomplete = createSecurityCollector(policy);
 incomplete.unavailable("document");
 assert.equal(incomplete.report().status, "unavailable");

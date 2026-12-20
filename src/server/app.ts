@@ -48,6 +48,9 @@ import { reportRoutes } from "./routes/reports";
 import { automationRoutes } from "./routes/automation";
 import { browserCloudRoutes } from "./routes/browser-cloud";
 import { qualityLabRoutes } from "./routes/quality-lab";
+import { securityScanScheduleRoutes } from "./routes/security-scan-schedules";
+import { securityAdvisoryRoutes } from "./routes/security-advisories";
+import { securitySbomRoutes } from "./routes/security-sboms";
 import { platformOpsRoutes } from "./routes/platform-ops";
 import { dataStreamRoutes } from "./routes/data-streams";
 import { platformWorkbenchRoutes } from "./routes/platform-workbench";
@@ -102,7 +105,7 @@ export function createApp(): Hono<AppEnv> {
       if (isHosted() && path.startsWith("/api/auth/") && path !== "/api/auth/me") maxSize = 16 * 1024;
       if (isHosted() && (path === "/api/ai-studio/preview" || path.startsWith("/api/hosted/"))) maxSize = 32 * 1024;
       if (path.startsWith("/api/security-guidance/") || path.startsWith("/api/security-defects/") || path === "/api/quality/security-policy") maxSize = 4096;
-      if (path === "/api/quality/security-reports") maxSize = 4 * 1024 * 1024 + 4096;
+      if (path === "/api/quality/security-reports" || path === "/api/quality/security-sboms") maxSize = 4 * 1024 * 1024 + 4096;
       if (path === "/api/navbar/resources") maxSize = 16 * 1024;
       if (c.req.method === "POST" && path === "/api/device-lab/apps") maxSize = 256 * 1024 * 1024;
       if (/^\/api\/addons(?:\/|$)/.test(path)) maxSize = MAX_ADDON_BYTES;
@@ -185,6 +188,9 @@ export function createApp(): Hono<AppEnv> {
   app.route("/api/automation", automationRoutes);
   app.route("/api/browser-cloud", browserCloudRoutes);
   app.route("/api/quality-lab", qualityLabRoutes);
+  app.route("/api/quality/security-schedules", securityScanScheduleRoutes);
+  app.route("/api/quality/security-sboms", securitySbomRoutes);
+  app.route("/api/security-advisories", securityAdvisoryRoutes);
   app.route("/api/platform-ops", platformOpsRoutes);
   app.route("/api/data-streams", dataStreamRoutes);
   app.route("/api/platform-workbench", platformWorkbenchRoutes);

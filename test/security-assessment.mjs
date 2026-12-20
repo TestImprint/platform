@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { readHarCapture } from "../src/lib/security-har.ts";
+import { withHostedAuth } from "./fixtures/hosted-auth-fixture.mjs";
+
+const site = "https://testimprint.example.test";
+const reports = "/api/quality/security-reports";
+const runs = "/api/quality/security-runs";
+const privateData = /private-fixture|secret-cookie|scopeKey|example\.test|\"headers\"|\"metrics\"/i;
+
+await withHostedAuth("production", async ({ prisma }) => {
+  Object.assign(process.env, { PUBLIC_APP_URL: site, RUN_QUEUE_WORKER_DISABLED: "1", HEALTH_TICK_DISABLED: "1" });
+  const { app } = await import("../src/server/app.ts");
+  const { createSessionToken } = await import("../src/server/auth.ts");
+  const { freezeFlowDefinition } = await import("../src/server/definitions.ts");
+
+  async function account(name, team) {
+    const { id: userId } = await prisma.user.create({ data: {
+      name, email: name + "@example.test", emailVerified: new Date(), password: "", workspace: name,
+    } });
+    const workspaceId = team ?? (await prisma.workspace.create({ data: { name, slug: name, ownerId: userId } })).id;
+    await prisma.workspaceMember.create({ data: { workspaceId, userId, role: team ? "viewer" : "owner" } });
+    return { workspaceId, userId, token: await createSessionToken(userId, workspaceId) };
+  }
+  const owner = await account("owner");
+  const viewer = await account("viewer", owner.workspaceId);
+  const foreign = await account("foreign");
+  async function request(path, { as = owner, method = "GET", body, status = 200 } = {}) {
+    const response = await app.request(site + path, {
+      method, body: JSON.stringify(body),
+      headers: { Authorization: "Bearer " + as.token, Origin: site, "Content-Type": "application/json" },
+    });
+    const result = await response.json();
+    assert.equal(response.status, status, method + " " + path + " returned " + response.status);
+    assert.doesNotMatch(JSON.stringify(result), privateData);
+    return result;
+  }
+  const submit = (body, status = 201, as = owner) => request(reports, { as, method: "POST", body, status });
+  const threshold = vulnerabilityThreshold =>
+    request("/api/quality/security-policy", { method: "PUT", body: { vulnerabilityThreshold } });
+
+  const origin = "https://private-fixture.example.test";
+  const capture = readHarCapture(JSON.stringify({ log: { version: "1.2", entries: [1, 2].map(id => ({
+    _resourceType: "fetch", request: { method: "GET", url: origin + "/checkout?id=" + id },
+    response: { status: 200, headers: [
+      { name: "Strict-Transport-Security", value: "max-age=300" },
+      { name: "Set-Cookie", value: "secret-cookie" },
+      { name: "Cache-Control", value: "no-store" },
+    ] },
+  })) } }));
+  const report = await capture.assess(origin, "api");
+  const har = { name: "Checkout", format: "har", commitSha: "DEADBEEF", report };
+  const { checks } = report;
+  await submit(har, 403, viewer);
+  await submit({ ...har, status: "passed" }, 400);
+  await submit({ ...har, threshold: "report" }, 400);
+  for (const patch of [
+    { profile: "web" }, { profile: "unknown" }, { scopeKey: "abc" }, { status: "passed" },
+    { headers: { cookie: "secret-cookie" } }, { checks: checks.slice(1) },
+    { checks: [checks[0], checks[0], checks[2]] }, { checks: [{ ...checks[0], severity: "low" }, ...checks.slice(1)] },
+    { checks: [{ ...checks[0], passed: 1, unavailable: 1 }, ...checks.slice(1)] },
+    { apiResponses: 3 }, { documents: 1, apiResponses: 1 },
+    { apiResponses: 0, checks: checks.map(row => ({ ...row, passed: 0, failed: 0 })) },
+  ]) await submit({ ...har, report: { ...report, ...patch } }, 400);
+  assert.deepEqual((await request(reports)).reports, []);
+
+  // Two affected responses produce one finding. Only workspace policy decides whether it blocks.
+  const first = await submit(har);
+  assert.equal(first.status, "passed");
+  assert.equal(first.commitSha, "deadbeef");
+  assert.equal(first.total, 1);
+  assert.equal(first.counts.moderate, 1);
+  assert.equal(first.findings[0].failedResponses, 2);
+  assert.equal(first.blocking, 0);
+  assert.deepEqual(first.assessment, { profile: "api", documents: 0, apiResponses: 2, checkedRules: 3, passedRules: 2 });
+  assert.notEqual(first.coverageKey, report.scopeKey);
+  await threshold("moderate");
+  const blocked = await submit(har);
+  assert.equal(blocked.status, "failed");
+  assert.equal(blocked.blocking, 1);
+  assert.equal(blocked.coverageKey, first.coverageKey);
+  assert.equal(blocked.findings[0].fingerprint, first.findings[0].fingerprint);
+  const sensitive = await submit({ ...har, report: await capture.assess(origin, "sensitive") });
+  assert.equal(sensitive.assessment.checkedRules, 4);
+  assert.equal(sensitive.assessment.passedRules, 3);
+  assert.notEqual(sensitive.coverageKey, blocked.coverageKey);
+  const elsewhere = await submit(har, 201, foreign);
+  assert.equal(elsewhere.status, "passed");
+  assert.notEqual(elsewhere.coverageKey, blocked.coverageKey);
+  assert.notEqual(elsewhere.findings[0].fingerprint, blocked.findings[0].fingerprint);
+  await request(reports + "?report=" + blocked.id, { as: foreign, status: 404 });
+
+  const { userId, workspaceId } = owner;
+  const flow = await prisma.flow.create({ data: { workspaceId, userId, name: "Checkout flow", steps: "[]" } });
+  await request("/api/quality/security-policy", {
+    method: "PUT", body: { securityMode: "report", securityChecks: ["https", "nosniff"] },
+  });
+  const frozen = await freezeFlowDefinition(prisma, workspaceId, flow.id, userId);
+  const security = {
+    mode: "report", status: "passed", documents: 1, apiResponses: 0,
+    checks: [{ id: "https", passed: 1, failed: 0, unavailable: 0 }, { id: "nosniff", passed: 0, failed: 1, unavailable: 0 }],
+  };
+  const metrics = value => JSON.stringify({ security: value, private: "private-fixture" });
+  const run = extra => prisma.run.create({ data: {
+    workspaceId, userId, flowId: flow.id, status: "passed", qualityFinalizedAt: new Date(),
+    targetUrl: origin + "/private-fixture", metrics: metrics(security), commitSha: "A123BCDEF",
+    ...frozen, ...extra,
+  } });
+  const assessRun = runId => ({ name: "Recorded checkout", format: "run-checks", report: { runId } });
+  const complete = await run({});
+  const incomplete = await run({ metrics: metrics({ ...security, checks: [
+    { id: "https", passed: 0, failed: 0, unavailable: 1 }, security.checks[1],
+  ] }) });
+  const recent = (await request(runs)).runs;
+  assert.equal(recent.find(row => row.id === complete.id).eligible, true);
+  assert.equal(recent.find(row => row.id === incomplete.id).eligible, false);
+  assert.deepEqual((await request(runs, { as: foreign })).runs, []);
+  await submit(assessRun(complete.id), 403, viewer);
+  await submit(assessRun(complete.id), 400, foreign);
+  await submit(assessRun("unknown"), 400);
+  await submit(assessRun(incomplete.id), 400);
+  await submit({ ...assessRun(complete.id), commitSha: "cafe012" }, 400);
+  await submit({ ...assessRun(complete.id), report: { runId: complete.id, checks } }, 400);
+  for (const extra of [
+    { status: "failed" }, { qualityFinalizedAt: null }, { mobileTarget: "{}" }, { externalTestId: "external" },
+    { metrics: "{}" }, { executionDefinition: null }, { targetUrl: "file:///private-fixture" },
+    { metrics: metrics({ ...security, checks: security.checks.slice(0, 1) }) },
+  ]) await submit(assessRun((await run(extra)).id), 400);
+
+  const recorded = await submit(assessRun(complete.id));
+  assert.equal(recorded.commitSha, "a123bcdef");
+  assert.equal(recorded.status, "failed", "Recompute the result from observations even when metrics claim a pass");
+  assert.equal(recorded.findings[0].failedResponses, 1);
+  assert.equal(recorded.blocking, 1);
+  assert.deepEqual(recorded.assessment, { profile: "run", documents: 1, apiResponses: 0, checkedRules: 2, passedRules: 1 });
+  await threshold("report");
+  const replay = await submit(assessRun(complete.id));
+  assert.equal(replay.status, "reported");
+  assert.equal(replay.blocking, 0);
+  assert.equal(replay.coverageKey, recorded.coverageKey);
+  const changed = await run({ targetUrl: origin + "/different-path" });
+  assert.notEqual((await submit(assessRun(changed.id))).coverageKey, recorded.coverageKey);
+  const rows = await prisma.labRecord.findMany({ where: { workspaceId, kind: "security-report" }, select: { data: true } });
+  assert.equal(rows.length, 6);
+  assert.doesNotMatch(JSON.stringify(rows), privateData);
+  assert(!JSON.stringify(rows).includes(report.scopeKey));
+  assert.equal((await request(reports, { as: viewer })).reports.find(row => row.id === first.id).status, "passed");
+});
+console.log("Security assessments passed HAR and run validation, policy thresholds, privacy, scope and workspace isolation.");

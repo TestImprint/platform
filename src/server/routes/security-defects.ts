@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { DEFECT_STATES, type SecurityDefect } from "../../lib/security-defects";
+import { reportFormatNames, SECURITY_REPORT_FORMATS } from "../../lib/security-formats";
 import { requireWorkspacePermission } from "../authorization";
 import { prisma } from "../db";
 import { requireAuth, type AppEnv } from "../middleware";
@@ -16,7 +17,7 @@ const updateInput = z.object({
   version: z.number().int().positive(), assigneeId: assignment, status: z.enum(DEFECT_STATES),
 }).strict();
 const summary = z.object({
-  format: z.enum(["npm-audit", "sarif"]),
+  format: z.enum(SECURITY_REPORT_FORMATS),
   findings: z.array(z.object({
     severity: z.enum(["critical", "high", "moderate", "low", "info"]),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -91,7 +92,7 @@ async function save(workspaceId: string, userId: string, reportId: string, chang
     if (change.status === undefined) {
       // A repeat import or second editor must never replace an assignment.
       if (current) return { defect: present(current, index), created: false };
-      const formatName = source.format === "sarif" ? "SARIF" : "npm audit";
+      const formatName = reportFormatNames[source.format];
       const name = `Security · ${formatName} · ${source.severity} · ${source.id.slice(5, 13)}`;
       record = await tx.labRecord.create({
         data: {

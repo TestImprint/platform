@@ -51,6 +51,10 @@ await withHostedAuth("production", async ({ prisma }) => {
   const valid = { securityMode: "report", securityChecks: ["https", "hsts"], vulnerabilityThreshold: "high" };
   await request("/api/quality-lab", { status: 403 });
   await request("/api/quality-lab/jobs", { method: "POST", body: {}, status: 403 });
+  await request("/api/quality/security-scans", { status: 403 });
+  await request("/api/quality/security-scans/capabilities", { status: 403 });
+  await request("/api/quality/security-scans", { method: "POST", body: { targetId: "any", authorized: true }, status: 403 });
+  await request("/api/quality/security-schedules", { status: 403 });
   await request("/api/quality/policy", { method: "PUT", body: valid, status: 403 });
   await request(policy, { method: "PUT", body: valid, as: null, status: 401 });
   for (const as of [editor, viewer, writer]) {
@@ -82,6 +86,7 @@ await withHostedAuth("production", async ({ prisma }) => {
   const submit = (name, severity, as) => request(reports, { method: "POST", as, status: 201, body: report(name, severity) });
   await request(reports, { method: "POST", as: viewer, body: report("Viewer", "low"), status: 403 });
   const failed = await submit("Dependencies", "high", writer);
+  await request("/api/security-advisories/" + failed.id + "/0", { status: 400 });
   const other = await submit("Second workspace", "critical", foreign);
   const passed = await submit("Dependencies", "moderate", editor);
   assert.equal(failed.status, "failed");

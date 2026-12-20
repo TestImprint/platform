@@ -21,6 +21,7 @@ const [
   { prisma },
   { startQualityLabWorker, stopQualityLabWorker },
   { startDataStreamWorker, stopDataStreamWorker },
+  { startSecurityScanScheduler, stopSecurityScanScheduler },
 ] = await Promise.all([
   import("@hono/node-server"),
   import("./app"),
@@ -35,6 +36,7 @@ const [
   import("./db"),
   import("./quality-lab"),
   import("./data-streams"),
+  import("./security-scan-schedules"),
 ]);
 
 validateServerConfig();
@@ -57,6 +59,7 @@ if (!isHosted()) {
   attachElementPicker(server as Server);
   startRunQueueWorker();
   startQualityLabWorker();
+  startSecurityScanScheduler();
   startDataStreamWorker();
 }
 startSuiteScheduler();
@@ -69,6 +72,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   console.log(`[server] ${signal} received; shutting down`);
   stopSuiteScheduler();
+  stopSecurityScanScheduler();
   stopHealthWatchdog();
   await stopRunQueueWorker();
   stopArtifactRetention();

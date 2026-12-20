@@ -1,9 +1,15 @@
-// Offline import of existing CI results only. Summaries contain no report text,
-// locations, URLs, tool output, versions, dependency trees or raw result objects.
-export type SecurityReportFormat = "npm-audit" | "sarif";
+// Summaries contain no report text, locations, URLs, tool output, versions,
+// dependency trees or raw result objects.
+import { createHash } from "node:crypto";
+import type { SecurityReportFormat } from "./security-formats";
+import { readNessusReport } from "./nessus-report";
+export type { SecurityReportFormat } from "./security-formats";
 const severities = ["critical", "high", "moderate", "low", "info"] as const;
 type Severity = typeof severities[number];
-type Finding = { id: string; severity: Severity; fingerprint?: string };
+type Finding = {
+  id: string; severity: Severity; fingerprint?: string; affectedHosts?: number; failedResponses?: number;
+  cves?: string[]; cvesTruncated?: boolean;
+};
 type Fingerprint = (...parts: string[]) => string;
 export type SecurityReportSummary = {
   format: SecurityReportFormat;
@@ -11,7 +17,16 @@ export type SecurityReportSummary = {
   counts: Record<Severity, number>;
   findings: Finding[];
   truncated: boolean;
-  // Opaque, workspace-specific identity of the producing tool set.
+  hostCount?: number;
+  coverageComplete?: boolean;
+  assessment?: {
+    profile: string;
+    documents: number;
+    apiResponses: number;
+    checkedRules: number;
+    passedRules: number;
+  };
+  // Workspace-specific identity of the producing tools or Nessus host set.
   coverageKey?: string;
 };
 
@@ -115,6 +130,13 @@ function resolveRule(result: Row, rules: Row[], byId: Map<string, Row>) {
   return { id, descriptor: rule ?? byId.get(id) };
 }
 
+function sarifScore(score: unknown): number {
+  if (typeof score !== "number" && (typeof score !== "string" || score.length > 12 || !/^\d{1,2}(?:\.\d+)?$/.test(score))) invalid();
+  const n = Number(score);
+  if (!(n > 0 && n <= 10)) invalid("Invalid SARIF security severity.");
+  return n;
+}
+
 function sarifSeverity(result: Row, rule?: Row): Severity | null {
   const kind = result.kind === undefined ? "fail" : result.kind;
   if (kind !== "fail") {
@@ -132,15 +154,69 @@ function sarifSeverity(result: Row, rule?: Row): Severity | null {
   if (score !== undefined) {
     // A single driver rule can be referenced by every result in the report.
     // Bound conversion cost before examining its score on each occurrence.
-    if (typeof score !== "number" && (typeof score !== "string" || score.length > 12 || !/^\d{1,2}(?:\.\d+)?$/.test(score))) invalid();
-    const n = Number(score);
-    if (!(n > 0 && n <= 10)) invalid("Invalid SARIF security severity.");
+    const n = sarifScore(score);
     return n >= 9 ? "critical" : n >= 7 ? "high" : n >= 4 ? "moderate" : "low";
   }
   return level === "error" ? "high" : level === "warning" ? "moderate" : "low";
 }
 
-function sarifFindings(report: Row, tools: Map<string, number>, identify?: Fingerprint): Finding[] {
+type SarifLocation = { uri: string; line?: number; column?: number };
+
+function sarifLocation(result: Row): SarifLocation | null {
+  if (result.locations === undefined) return null;
+  for (const raw of array(result.locations, 100)) {
+    const location = object(raw);
+    if (location.physicalLocation === undefined) continue;
+    const physical = object(location.physicalLocation);
+    if (physical.artifactLocation === undefined) continue;
+    const artifact = object(physical.artifactLocation);
+    if (artifact.uri === undefined) continue;
+    if (typeof artifact.uri !== "string" || !artifact.uri || artifact.uri.length > 2_048) invalid("Invalid SARIF location.");
+    const region = physical.region === undefined ? {} : object(physical.region);
+    const line = region.startLine;
+    const column = region.startColumn;
+    if (line !== undefined && (!Number.isSafeInteger(line) || (line as number) < 1) ||
+      column !== undefined && (!Number.isSafeInteger(column) || (column as number) < 1)) invalid("Invalid SARIF location.");
+    return { uri: artifact.uri, ...(line !== undefined && { line: line as number }),
+      ...(column !== undefined && { column: column as number }) };
+  }
+  return null;
+}
+
+function sarifScope(run: Row): string | null {
+  if (run.properties === undefined) return null;
+  const value = object(run.properties).securityScanScope;
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) invalid("Invalid SARIF scan scope.");
+  return value;
+}
+
+function sarifVersion(driver: Row): string | null {
+  const value = driver.semanticVersion;
+  if (value === undefined) return null;
+  if (typeof value !== "string" || value.length > 100 ||
+    !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value)) {
+    invalid("Invalid SARIF tool version.");
+  }
+  return value;
+}
+
+function sarifRuleCoverage(rules: Row[]): string {
+  const covered = rules.map(rule => {
+    const configuration = rule.defaultConfiguration === undefined ? {} : object(rule.defaultConfiguration);
+    const properties = rule.properties === undefined ? {} : object(rule.properties);
+    const level = configuration.level;
+    const score = properties["security-severity"];
+    if (level !== undefined && level !== "error" && level !== "warning" && level !== "note" && level !== "none") {
+      invalid("Invalid SARIF rule configuration.");
+    }
+    return [identifier(rule.id), level ?? null, score === undefined ? null : sarifScore(score)] as const;
+  });
+  covered.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  return JSON.stringify(covered);
+}
+
+function sarifFindings(report: Row, coverage: Set<string>, identify?: Fingerprint): Finding[] {
   const runs = array(report.runs, 100);
   if (report.version !== "2.1.0" || !runs.length || report.error !== undefined) invalid("Provide a complete SARIF 2.1.0 report.");
   const findings = new Map<string, Finding>();
@@ -151,12 +227,13 @@ function sarifFindings(report: Row, tools: Map<string, number>, identify?: Finge
     checkInvocations(run.invocations);
     const driver = object(object(run.tool).driver);
     const tool = identifier(driver.name);
-    // Avoid allocating a copy of a long tool name on each result.
-    if (!tools.has(tool)) tools.set(tool, tools.size);
-    const toolId = tools.get(tool);
     const rules = driver.rules === undefined ? [] : array(driver.rules).map(object);
     const lookup = new Map(rules.map(rule => [identifier(rule.id), rule]));
     if (lookup.size !== rules.length) invalid("Duplicate SARIF driver rule.");
+    const runIdentity = createHash("sha256")
+      .update(JSON.stringify([tool, sarifVersion(driver), sarifScope(run), sarifRuleCoverage(rules)]))
+      .digest("hex");
+    coverage.add(runIdentity);
     const results = array(run.results);
     entries += results.length + rules.length;
     if (entries > maxEntries) invalid("Too many SARIF results or rules.");
@@ -165,11 +242,15 @@ function sarifFindings(report: Row, tools: Map<string, number>, identify?: Finge
       const { id, descriptor } = resolveRule(result, rules, lookup);
       const severity = sarifSeverity(result, descriptor);
       if (!severity) continue;
-      const key = toolId + ":" + id;
+      const location = sarifLocation(result);
+      const identity = location
+        ? ["sarif-result-v2", runIdentity, tool, id, location.uri, String(location.line ?? ""), String(location.column ?? "")]
+        : ["sarif-result-v2", runIdentity, tool, id];
+      const key = JSON.stringify(identity.slice(1));
       const existing = findings.get(key);
       if (!existing) findings.set(key, {
         id: label("sarif", id, findings.size + 1), severity,
-        ...(identify && { fingerprint: identify("sarif", tool, id) }),
+        ...(identify && { fingerprint: identify(...identity) }),
       });
       else if (severities.indexOf(severity) < severities.indexOf(existing.severity)) existing.severity = severity;
     }
@@ -178,15 +259,33 @@ function sarifFindings(report: Row, tools: Map<string, number>, identify?: Finge
 }
 
 export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, identify?: Fingerprint): SecurityReportSummary {
+  let rows: Finding[];
+  let coverageKey: string | undefined;
+  let hostCount: number | undefined;
+  if (format === "nessus") {
+    const { hosts, plugins } = readNessusReport(raw, maxEntries);
+    hostCount = hosts.size;
+    coverageKey = identify?.("coverage-v1", format, ...[...hosts].sort());
+    // Keep assignments separate if the scope of a named assessment changes.
+    rows = plugins.map(({ pluginId, severity, affectedHosts, cves, cvesTruncated }) => ({
+      id: "Plugin " + pluginId, severity, affectedHosts,
+      ...(cves && { cves }), ...(cvesTruncated && { cvesTruncated }),
+      ...(identify && coverageKey && { fingerprint: identify(format, coverageKey, pluginId) }),
+    }));
+  } else {
   const report = reportObject(raw);
-  const tools = new Map<string, number>();
-  const rows = format === "npm-audit" ? npmFindings(report, identify)
-    : format === "sarif" ? sarifFindings(report, tools, identify) : invalid();
+    const sarifCoverage = new Set<string>();
+    rows = format === "npm-audit" ? npmFindings(report, identify)
+      : format === "sarif" ? sarifFindings(report, sarifCoverage, identify) : invalid();
+    coverageKey = format === "sarif"
+      ? identify?.("coverage-v2", format, ...[...sarifCoverage].sort())
+      : identify?.("coverage-v1", format);
+  }
   const counts = emptyCounts();
   for (const { severity } of rows) counts[severity]++;
   rows.sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
   return {
     format, total: rows.length, counts, findings: rows.slice(0, displayLimit), truncated: rows.length > displayLimit,
-    ...(identify && { coverageKey: identify("coverage-v1", format, ...[...tools.keys()].sort()) }),
+    ...(coverageKey && { coverageKey }), ...(hostCount !== undefined && { hostCount }),
   };
 }

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/fetch-json";
 import type { ReleaseDetail } from "@/lib/release-api";
 import type { ReportList } from "@/lib/security-center";
+import { reportFormatNames } from "@/lib/security-formats";
 import { ErrorMessage, usePlanningAction } from "./PlanningUI";
 import { StateLabel } from "./releaseUi";
 
@@ -74,7 +75,7 @@ function GateEditor({ release, workspaceId, setEditing }: Pick<Props, "release" 
             <option value="">Require now, attach later</option>
             {pinned && <option value={reportId}>{pinned.name} · Pinned report</option>}
             {reports.map(row => <option key={row.id} value={row.id}>
-              {row.name} · {row.commitSha?.slice(0, 8)} · {securityStatus[row.status]} · {new Date(row.createdAt).toLocaleString()}
+              {row.name} · {reportFormatNames[row.format]} · {row.commitSha?.slice(0, 8)} · {securityStatus[row.status]} · {new Date(row.createdAt).toLocaleString()}
             </option>)}
           </select>
         </label>
@@ -127,7 +128,7 @@ export default function ReleaseSecurity({ release, workspaceId, editing, setEdit
             </div>
             {report && <div>
               <strong>{report.name}</strong>
-              <p>{report.format === "sarif" ? "SARIF" : "npm audit"} · {new Date(report.createdAt).toLocaleString()}</p>
+              <p>{reportFormatNames[report.format]} · {new Date(report.createdAt).toLocaleString()}</p>
               <p>{report.total} findings · {report.blocking} blocking · {report.threshold === "report" ? "Report only" : "Threshold " + report.threshold}</p>
             </div>}
             <p>{message[gate.status]}</p>

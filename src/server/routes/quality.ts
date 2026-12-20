@@ -8,10 +8,11 @@ import { z } from "zod";
 import { HTTPException } from "hono/http-exception";
 import { createLabRecord } from "../lab-records";
 import {
-  isSecurityCheck, readSecurityReport, resolveSecurityChecks, SECURITY_CHECKS, SECURITY_MODES,
+  isSecurityCheck, readSecurityReport, resolveSecurityChecks, securityForPolicy, SECURITY_CHECKS, SECURITY_MODES,
   VULNERABILITY_THRESHOLDS, type SecurityCheck, type VulnerabilityThreshold,
 } from "../../lib/security-policy";
 import { parseSecurityReport, type SecurityReportSummary } from "../../lib/security-reports";
+import { summarizeAssessment } from "../../lib/security-assessment-report";
 import { requireWorkspacePermission } from "../authorization";
 import { prisma } from "../db";
 import { requireAuth, type AppEnv } from "../middleware";
@@ -26,6 +27,8 @@ import { launchRunWorker } from "../run-launcher";
 import { emitRunCompleted } from "../events/hooks";
 import { getQualityVerdict } from "../quality-verdict";
 import { freezeFlowDefinition, freezeRunEnvironment } from "../definitions";
+import { networkScanSchema } from "../../lib/quality-lab/types";
+import { cancelSecurityScan, createSecurityScan, getSecurityScan, listSecurityScans, securityScanCapabilities } from "../security-scans";
 
 export const qualityRoutes = new Hono<AppEnv>();
 
@@ -172,22 +175,84 @@ qualityRoutes.get("/security-runs", requireAuth, async c => {
       workspaceId: c.get("workspaceId"), qualityFinalizedAt: { not: null },
       metrics: { contains: '"security":{' },
     },
-    select: { id: true, createdAt: true, metrics: true, flow: { select: { name: true } } },
+    select: { id: true, createdAt: true, metrics: true, status: true, targetUrl: true,
+      importedReportId: true, externalTestId: true, mobileTarget: true, executionDefinition: true,
+      flow: { select: { name: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 10,
   });
   return c.json({ runs: rows.flatMap(row => {
     const security = readSecurityReport(safeJson<{ security?: unknown }>(row.metrics, {})?.security);
-    return security ? [{ id: row.id, createdAt: row.createdAt, flowName: row.flow.name, security }] : [];
+    const definition = safeJson<{
+      qualityPolicy?: { securityMode?: string; securityChecks?: string };
+      flow?: { definitionHash?: string };
+    } | null>(
+      row.executionDefinition, {},
+    );
+    const verified = definition?.qualityPolicy && securityForPolicy(definition.qualityPolicy, security);
+    const eligible = row.status === "passed" && !row.importedReportId && !row.externalTestId &&
+      !row.mobileTarget && /^https?:\/\//i.test(row.targetUrl) && URL.canParse(row.targetUrl) &&
+      /^[a-f0-9]{64}$/.test(definition?.flow?.definitionHash ?? "") && verified &&
+      verified.status !== "unavailable" && verified.checks.every(check => !check.unavailable) &&
+      verified.checks.some(check => check.passed + check.failed > 0);
+    return security ? [{ id: row.id, createdAt: row.createdAt, flowName: row.flow.name, security, eligible: !!eligible }] : [];
   }) });
 });
 
+qualityRoutes.get("/security-scans/capabilities", requireAuth, c => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json(securityScanCapabilities(c.get("workspaceId")));
+});
+
+qualityRoutes.get("/security-scans", requireAuth, async c => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await listSecurityScans(c.get("workspaceId")));
+});
+
+qualityRoutes.get("/security-scans/:id", requireAuth, async c => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await getSecurityScan(c.get("workspaceId"), c.req.param("id")));
+});
+
+qualityRoutes.post("/security-scans", requireAuth, requireWorkspacePermission("runs:execute"), async c => {
+  if (!c.get("workspacePermissions").includes("quality:manage")) {
+    return c.json({ error: "Network scans require quality:manage permission." }, 403);
+  }
+  const input = await readJsonWithSchema(c, networkScanSchema);
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await createSecurityScan(c.get("workspaceId"), c.get("userId"), input.targetId), 201);
+});
+
+qualityRoutes.post("/security-scans/:id/cancel", requireAuth,
+  requireWorkspacePermission("runs:execute", "quality:manage"), async c => {
+    const input = await readJsonWithSchema(c, z.object({ version: z.number().int().positive() }).strict());
+    c.header("Cache-Control", "private, no-store");
+    return c.json(await cancelSecurityScan(c.get("workspaceId"), c.get("userId"), c.req.param("id"), input.version));
+  });
+
 const reportKind = "security-report";
-const reportInput = z.object({
+const reportMetadata = z.object({
   name: z.string().trim().min(1).max(100),
-  format: z.enum(["npm-audit", "sarif"]),
-  report: z.record(z.string(), z.unknown()),
   commitSha: z.string().regex(/^[a-f0-9]{7,64}$/i).optional(),
 }).strict();
+const reportInput = z.discriminatedUnion("format", [
+  reportMetadata.extend({ format: z.enum(["npm-audit", "sarif"]), report: z.record(z.string(), z.unknown()) }),
+  reportMetadata.extend({ format: z.literal("nessus"), report: z.string().min(1) }),
+  reportMetadata.extend({ format: z.literal("har"), report: z.object({
+    profile: z.enum(["web", "api", "sensitive"]),
+    scopeKey: z.string().regex(/^[a-f0-9]{64}$/),
+    documents: z.number().int().min(0).max(20_000),
+    apiResponses: z.number().int().min(0).max(20_000),
+    checks: z.array(z.object({
+      id: z.custom<SecurityCheck>(isSecurityCheck, "Unknown security check."),
+      passed: z.number().int().min(0).max(20_000),
+      failed: z.number().int().min(0).max(20_000),
+      unavailable: z.number().int().min(0).max(20_000),
+    }).strict()).min(1).max(SECURITY_CHECKS.length),
+  }).strict() }),
+  reportMetadata.extend({ format: z.literal("run-checks"), report: z.object({
+    runId: z.string().min(1).max(160),
+  }).strict() }),
+]);
 
 async function thresholdFor(workspaceId: string): Promise<VulnerabilityThreshold> {
   const policy = await getQualityPolicy(workspaceId);
@@ -223,14 +288,52 @@ qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission(
   const workspaceId = c.get("workspaceId");
   const input = await readJsonWithSchema(c, reportInput);
   let summary: SecurityReportSummary;
+  let commitSha = input.commitSha?.toLowerCase() ?? null;
   try {
-    // Fingerprint before assigning display aliases. Raw package and driver names
-    // stay in memory only. Key rotation starts a new comparison series.
+    // Raw package, driver and host names stay in memory only. Key rotation
+    // starts a new comparison series.
     const key = createHmac("sha256", getAuthSecret()).update("security-reports/v1/" + workspaceId).digest();
-    summary = parseSecurityReport(input.format, input.report, (...parts) =>
-      createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex"));
+    const identify = (...parts: string[]) => createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex");
+    if (input.format === "har") {
+      const { profile, scopeKey, ...checks } = input.report;
+      summary = summarizeAssessment("har", { ...checks, mode: "report" }, profile, scopeKey, identify);
+    } else if (input.format === "run-checks") {
+      if (input.commitSha !== undefined) throw new Error("Run commit is set by the recorded run.");
+      const run = await prisma.run.findFirst({
+        where: { id: input.report.runId, workspaceId, qualityFinalizedAt: { not: null }, status: "passed",
+          importedReportId: null, externalTestId: null, mobileTarget: null },
+        select: { flowId: true, definitionRevisionId: true, targetUrl: true, metrics: true,
+          executionDefinition: true, commitSha: true },
+      });
+      if (!run) throw new Error("Completed run unavailable.");
+      const definition = safeJson<{
+        qualityPolicy?: { securityMode?: string; securityChecks?: string };
+        flow?: { definitionHash?: string };
+      } | null>(
+        run.executionDefinition, {},
+      );
+      const security = definition?.qualityPolicy &&
+        securityForPolicy(definition.qualityPolicy, safeJson<{ security?: unknown }>(run.metrics, {})?.security);
+      const flowHash = definition?.flow?.definitionHash;
+      if (!security || !flowHash || !/^[a-f0-9]{64}$/.test(flowHash)) {
+        throw new Error("Run has no recorded security checks or scope.");
+      }
+      if (!/^https?:\/\//i.test(run.targetUrl)) throw new Error("Run has no HTTP target.");
+      const target = new URL(run.targetUrl);
+      const scopeKey = identify("run-scope-v2", run.flowId, flowHash,
+        target.origin, target.pathname);
+      summary = summarizeAssessment("run-checks", security, "run", scopeKey, identify);
+      commitSha = run.commitSha?.toLowerCase() ?? null;
+    } else {
+      summary = parseSecurityReport(input.format, input.report, identify);
+    }
   } catch {
-    throw new HTTPException(400, { message: "Expected a complete npm audit v2 or SARIF 2.1.0 report up to 4 MiB." });
+    const message = input.format === "nessus"
+      ? "Expected a Nessus v2 XML report with at least one item per host, up to 20,000 items and 4 MiB."
+      : input.format === "har" ? "Expected complete browser-reviewed response checks for one assessment profile."
+      : input.format === "run-checks" ? "Expected a completed workspace run with full recorded response checks."
+      : "Expected a complete npm audit v2 or SARIF 2.1.0 report up to 4 MiB.";
+    throw new HTTPException(400, { message });
   }
   // Evaluate the exact submission. A later report or policy change cannot
   // overwrite its gate. Never persist the uploaded document or tool messages.
@@ -238,7 +341,7 @@ qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission(
   const blocking = VULNERABILITY_THRESHOLDS.slice(1, VULNERABILITY_THRESHOLDS.indexOf(threshold) + 1)
     .reduce((n, level) => level === "report" ? n : n + summary.counts[level], 0);
   const status = threshold === "report" ? "reported" : blocking ? "failed" : "passed";
-  const data = { ...summary, commitSha: input.commitSha?.toLowerCase() ?? null, threshold, blocking };
+  const data = { ...summary, commitSha, threshold, blocking };
   const row = await createLabRecord({
     workspaceId, kind: reportKind, name: input.name, status, data, createdById: c.get("userId"),
   });
