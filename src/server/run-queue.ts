@@ -43,6 +43,21 @@ export async function withRunClaimWrite<T>(
   });
 }
 
+// SQLite permits one writer. Concurrent interactive transactions on a small
+// Prisma thread pool can block the writer that needs to finish. Queue only
+// claim transactions in this process. The SQL enforces capacity across processes.
+let claimTail: Promise<void> = Promise.resolve();
+
+export function claimTransaction<T>(
+  client: PrismaClient,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  const result = claimTail.then(() => client.$transaction(work));
+  // Return the original error to this caller, then let the next attempt proceed.
+  claimTail = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 /** One SQLite statement reserves both the job and a global worker slot. */
 export async function claimNextRun(
   client: PrismaClient = prisma,
@@ -50,11 +65,11 @@ export async function claimNextRun(
 ): Promise<RunClaim | null> {
   const skipped: string[] = [];
   for (let attempt = 0; attempt < 25; attempt++) {
-  const now = new Date(), token = randomUUID(), expiresAt = new Date(now.getTime() + CLAIM_LEASE_MS);
   const requestedRun = runId ? Prisma.sql`AND "id" = ${runId}` : Prisma.empty;
   const skippedRuns = skipped.length ? Prisma.sql`AND "id" NOT IN (${Prisma.join(skipped)})` : Prisma.empty;
   let candidateId: string | undefined, invalidManagedData = false;
-  try { return await client.$transaction(async (tx) => {
+  try { return await claimTransaction(client, async (tx) => {
+  const now = new Date(), token = randomUUID(), expiresAt = new Date(now.getTime() + CLAIM_LEASE_MS);
   const rows = await tx.$queryRaw<Array<{ id: string; dispatchAttempts: number; mobileTarget: string | null; mobileDeviceId: string | null }>>(Prisma.sql`
     UPDATE "Run"
     SET "workerClaimToken" = ${token}, "workerClaimedAt" = ${now},

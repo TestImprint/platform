@@ -25,7 +25,7 @@ import { applyEnvToStep, loadEnvironmentContext, type EnvironmentContext } from 
 import { applyParametersToStep } from "../../lib/runner/runner-plan";
 import { redactApiEvidence } from "../../lib/runner/api-steps";
 import { randomUUID } from "node:crypto";
-import { CLAIM_LEASE_MS, clearRunClaimData } from "../run-queue";
+import { CLAIM_LEASE_MS, claimTransaction, clearRunClaimData } from "../run-queue";
 import { ManagedDataBusyError, prepareRunData, requestRunDataCleanup, decodeManagedValue } from "../managed-data";
 import type { ManagedRunData } from "../../lib/runner/managed-data";
 import { redactDiagnosticReport } from "../../lib/snapshots";
@@ -190,7 +190,7 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
     if (options.managedData && (hosted || !supportsManagedData)) continue;
     let invalidManagedData = false;
     try {
-      const owned = await prisma.$transaction(async (tx) => {
+      const owned = await claimTransaction(prisma, async (tx) => {
         const privateToken = !candidate.mobileTarget && supportsEvidence ? randomUUID() : undefined;
         const now = new Date();
         const claim = await tx.run.updateMany({ where: { id: candidate.id, workspaceId, privateLocationId: locationId, status: "pending", qualityFinalizedAt: null }, data: { status: "running", ...(privateToken ? { workerClaimToken: privateToken, workerClaimedAt: now, workerHeartbeatAt: now, workerLeaseExpiresAt: new Date(now.getTime() + CLAIM_LEASE_MS) } : {}) } });
@@ -204,6 +204,10 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
         if (!hosted) {
           try { data = await prepareRunData(tx, candidate.id); } catch (error) { invalidManagedData = !(error instanceof ManagedDataBusyError); throw error; }
         }
+        await tx.privateLocation.update({
+          where: { id: locationId },
+          data: { status: "online", lastSeenAt: now },
+        });
         return { run: candidate, token: lease?.token, privateToken, data, deadline };
       });
       if (owned) { pending = owned.run; deviceToken = owned.token; browserToken = owned.privateToken; managedData = owned.data; deadlineAt = owned.deadline; break; }
@@ -217,11 +221,6 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
   }
   if (!pending) return c.json({ job: null });
 
-  await prisma.privateLocation.update({
-    where: { id: locationId },
-    data: { status: "online", lastSeenAt: new Date() },
-  });
-
   let steps: FlowStep[] = [];
   let mobileTarget: FrozenMobileTarget | undefined;
   let mobileConnection: Awaited<ReturnType<typeof getMobileConnection>> | undefined;
@@ -231,7 +230,7 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
   try {
     definition = readExecutionDefinition(pending.executionDefinition);
     if (!definition) {
-      const frozen = await prisma.$transaction(async (tx) => {
+      const frozen = await claimTransaction(prisma, async (tx) => {
         const snapshot = await freezeFlowDefinition(tx, pending.workspaceId, pending.flowId, pending.userId);
         const env = await freezeRunEnvironment(tx, pending.workspaceId, pending.environmentId, pending.targetUrl);
         await tx.run.update({ where: { id: pending.id }, data: { ...snapshot, environmentSnapshot: env } });
@@ -242,7 +241,7 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
     }
     if (!definition) throw new Error("Missing execution definition");
     if (!environmentSnapshot) {
-      environmentSnapshot = await prisma.$transaction(async (tx) => {
+      environmentSnapshot = await claimTransaction(prisma, async (tx) => {
         const snapshot = await freezeRunEnvironment(tx, pending.workspaceId, pending.environmentId, pending.targetUrl);
         await tx.run.update({ where: { id: pending.id }, data: { environmentSnapshot: snapshot } });
         return snapshot;
@@ -263,7 +262,7 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
     }
   } catch {
     const failedId = pending.id;
-    await prisma.$transaction(async (tx) => {
+    await claimTransaction(prisma, async (tx) => {
       const failedAt = new Date();
       const failed = await tx.run.updateMany({
         where: { id: failedId, status: "running", workerClaimToken: browserToken },
@@ -271,8 +270,8 @@ connectorRoutes.post("/jobs/claim", requireConnector, async (c) => {
       });
       if (failed.count && managed) await finishHostedRun(tx, workspaceId, failedId, failedAt, true);
     });
-    if (deviceToken) await prisma.$transaction((tx) => releaseMobileRunLease(tx, pending!.id, deviceToken!));
-    if (managedData) await prisma.$transaction((tx) => requestRunDataCleanup(tx, pending!.id, managedData!.token));
+    if (deviceToken) await claimTransaction(prisma, (tx) => releaseMobileRunLease(tx, pending!.id, deviceToken!));
+    if (managedData) await claimTransaction(prisma, (tx) => requestRunDataCleanup(tx, pending!.id, managedData!.token));
     emitRunCompleted(pending.id);
     return c.json({ job: null });
   }

@@ -19,6 +19,26 @@ const db = new PrismaClient();
 const queue = await import("../src/server/run-queue.ts");
 const { prisma: globalDb } = await import("../src/server/db.ts");
 try {
+  // A rejected transaction must reject its caller without blocking its successor.
+  const order = [];
+  const intermittent = {
+    async $transaction() {
+      const first = order.length === 0;
+      order.push(first ? "first" : "second");
+      if (first) {
+        await new Promise(resolve => setImmediate(resolve));
+        order.push("failed");
+        throw new Error("fixture write failure");
+      }
+      return null;
+    },
+  };
+  const attempts = await Promise.allSettled([queue.claimNextRun(intermittent), queue.claimNextRun(intermittent)]);
+  assert.deepEqual(order, ["first", "failed", "second"]);
+  assert.equal(attempts[0].status, "rejected");
+  assert.match(attempts[0].reason.message, /fixture write failure/);
+  assert.deepEqual(attempts[1], { status: "fulfilled", value: null });
+
   const user = await db.user.create({ data: { email: "queue@test.invalid", password: "unused", workspace: "queue" } });
   const workspace = await db.workspace.create({ data: { name: "Queue", slug: "queue-test", ownerId: user.id } });
   const flow = await db.flow.create({ data: { name: "Queue", steps: "[]", userId: user.id, workspaceId: workspace.id } });
@@ -104,8 +124,10 @@ try {
   await exited;
   await db.run.update({ where: { id: orphanId }, data: { workerLeaseExpiresAt: new Date(0) } });
   assert.equal(await queue.recoverExpiredRunClaims(db), 1);
-  const afterRestart = await queue.claimNextRun(db, orphanId);
-  assert(afterRestart);
+  const competingClaims = await Promise.all([queue.claimNextRun(db, orphanId), queue.claimNextRun(globalDb, orphanId)]);
+  const winners = competingClaims.filter(Boolean);
+  assert.equal(winners.length, 1, "independent clients cannot claim the same recovered job");
+  const [afterRestart] = winners;
   assert.notEqual(afterRestart.token, orphan.token);
   assert.equal(afterRestart.dispatchAttempts, 2);
   console.log("Durable queue checks passed: global concurrency, fencing, partial replay cleanup, crash/restart recovery, bounded dispatches, failed-closed finalization.");
