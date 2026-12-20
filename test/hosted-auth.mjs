@@ -56,8 +56,8 @@ await withHostedAuth("test", async ({ prisma, messages }) => {
   const account = await request("signup", 200, { email: owner, code: firstCode, password });
   assert(account.session);
   assert.equal((await request("me", 200, undefined, account.session)).data.hosted, true);
-  await request("desktop-handoff", 403, {}, account.session);
-  await request("desktop-exchange", 403, {});
+  await request("desktop-handoff", 409, {}, account.session);
+  await request("desktop-exchange", 400, {});
   await request("/api/workspaces", 403, { name: "Other" }, account.session);
   assert((await prisma.user.findUniqueOrThrow({ where: { email: owner } })).emailVerified);
   await request("signup", 400, { email: owner, code: firstCode, password });

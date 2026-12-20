@@ -16,6 +16,7 @@ import {
   setSessionCookie,
   clearSessionCookie,
   getSessionCookie,
+  verifyInteractiveSession,
   verifySessionToken,
 } from "../auth";
 import { requireAuth, requireUserSession, resolveActiveWorkspace, type AppEnv } from "../middleware";
@@ -23,7 +24,11 @@ import { generateOpaqueToken, hashOpaqueToken } from "../connector-auth";
 import {
   consumeDesktopHandoff,
   createDesktopHandoff,
+  createDesktopPublisher,
+  DESKTOP_PUBLISH_SECONDS,
+  type DesktopScope,
 } from "../desktop-auth";
+import { desktopAccess } from "../hosted-recorder";
 import { readJsonObject } from "../validation";
 import { API_KEY_SCOPES, isSuperAdmin } from "../authorization";
 import {
@@ -266,15 +271,39 @@ authRoutes.patch("/me", requireAuth, requireUserSession, async (c) => {
 
 /* ── POST /api/auth/desktop-handoff ── */
 authRoutes.post("/desktop-handoff", requireAuth, requireUserSession, async (c) => {
-  const code = await createDesktopHandoff(c.get("userId"), c.get("workspaceId"));
+  const workspaceId = c.get("workspaceId");
+  let scope: DesktopScope | undefined;
+  if (isHosted()) {
+    limitHostedAuth(c, "recorder");
+    const permissions = c.get("workspacePermissions");
+    if (c.req.header("X-Recorder-User") !== c.get("userId")) {
+      return c.json({ error: "Account changed. Reopen the suite." }, 409);
+    }
+    if (!c.req.header("Origin") || c.req.header("Origin") !== process.env.PUBLIC_APP_URL ||
+        c.req.header("X-Workspace") !== workspaceId ||
+        !permissions.includes("flows:write") || !permissions.includes("suites:write")) {
+      return c.json({ error: "Open the recorder from a suite you can edit in your current workspace." }, 403);
+    }
+    const session = await verifyInteractiveSession(c);
+    if (!session || session.sso || session.workspaceId !== workspaceId || session.sessionVersion === undefined) {
+      return c.json({ error: "Sign in again with your password or personal Google account." }, 403);
+    }
+    const { suiteId } = await readJsonObject(c);
+    if (typeof suiteId !== "string" || !suiteId) return c.json({ error: "Choose a suite for this recording." }, 400);
+    const suite = await prisma.suite.findFirst({ where: { id: suiteId, workspaceId }, select: { id: true } });
+    if (!suite) return c.json({ error: "Suite not found." }, 404);
+    scope = { suiteId, sessionVersion: session.sessionVersion };
+  }
+  const code = await createDesktopHandoff(c.get("userId"), workspaceId, scope);
   return c.json({ code, expiresIn: 60 });
 });
 
 /* ── POST /api/auth/desktop-exchange ── */
 authRoutes.post("/desktop-exchange", async (c) => {
+  if (isHosted()) limitHostedAuth(c, "recorder");
   const body = await readJsonObject(c);
   const code = typeof body.code === "string" ? body.code : "";
-  if (!code.startsWith("qvh_")) {
+  if (!/^qvh_[a-f0-9]{48}$/.test(code)) {
     return c.json({ error: "A valid handoff code is required." }, 400);
   }
 
@@ -283,6 +312,19 @@ authRoutes.post("/desktop-exchange", async (c) => {
     return c.json({ error: "Handoff code is invalid or expired." }, 401);
   }
 
+  if (isHosted()) {
+    if (typeof body.recorderVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(body.recorderVersion) ||
+        body.recorderVersion === "0.1.0" || body.recorderVersion.startsWith("0.0.")) {
+      return c.json({ error: "Install TestImprint Recorder 0.1.1 or later and reopen the suite." }, 426);
+    }
+    if (!handoff.scope || !await desktopAccess(handoff) ||
+        !await prisma.suite.findFirst({ where: { id: handoff.scope.suiteId, workspaceId: handoff.workspaceId }, select: { id: true } })) {
+      return c.json({ error: "Recorder access is no longer available. Reopen the suite." }, 403);
+    }
+    const token = await createDesktopPublisher(handoff.userId, handoff.workspaceId, handoff.scope);
+    return c.json({ token, expiresIn: DESKTOP_PUBLISH_SECONDS });
+  }
+  if (handoff.scope) return c.json({ error: "Invalid handoff." }, 401);
   const token = await createDesktopToken(handoff.userId, handoff.workspaceId);
   return c.json({ token, expiresIn: 900 });
 });

@@ -6,6 +6,8 @@ import { requireWorkspacePermission } from "../authorization";
 import { Hono } from "hono";
 import { prisma } from "../db";
 import { requireAuth, type AppEnv } from "../middleware";
+import { isHosted } from "../deployment";
+import { recorderSteps, requireFlowPublisher } from "../hosted-recorder";
 import { launchRunWorker } from "../run-launcher";
 import { assertHostedTarget, assertManagedSteps, assertManagedUrl, isManagedRunner, resolveRunnerLocation } from "../hosted-runners";
 import { checkHostedRunQuota } from "../hosted-quotas";
@@ -38,12 +40,12 @@ import { assertRunnerLabTarget } from "../advanced-execution";
 export const flowRoutes = new Hono<AppEnv>();
 
 /* ── POST /api/flows - publish a flow from the recorder ── */
-flowRoutes.post("/", requireAuth, requireWorkspacePermission("flows:write"), async (c) => {
+flowRoutes.post("/", requireFlowPublisher, requireWorkspacePermission("flows:write"), async (c) => {
   const userId = c.get("userId");
   const workspaceId = c.get("workspaceId");
   const body = await readJsonObject(c);
   const name = typeof body.name === "string" ? body.name.trim() : "";
-  const steps = Array.isArray(body.steps) ? body.steps : null;
+  let steps = Array.isArray(body.steps) ? body.steps : null;
   const source = typeof body.source === "string" ? body.source : "web";
   const suiteId = typeof body.suiteId === "string" ? body.suiteId : null;
   const recordingSessionId =
@@ -51,6 +53,18 @@ flowRoutes.post("/", requireAuth, requireWorkspacePermission("flows:write"), asy
 
   if (!name || !steps) {
     return c.json({ error: "name and steps[] are required" }, 400);
+  }
+  const desktopSuiteId = c.get("desktopSuiteId");
+  if (desktopSuiteId) {
+    if (body.source !== "web" || suiteId !== desktopSuiteId || body.projectId !== undefined || body.recordingSessionId !== undefined) {
+      return c.json({ error: "Publish a web recording to the suite that opened the recorder." }, 403);
+    }
+    steps = recorderSteps("web", steps);
+  } else if (isHosted() && source === "extension") {
+    if (c.req.header("X-Recorder-User") !== userId || c.req.header("X-Workspace") !== workspaceId) {
+      return c.json({ error: "Your account or workspace changed. Reopen the recorder and confirm the destination." }, 409);
+    }
+    steps = recorderSteps("extension", steps);
   }
   try { for (const step of steps) { validatePublishedStep(step); validateApiStep(step); validateMobileStep(step); validateAdvancedStep(step); validateBrowserContextStep(step); validateWebAuthnStep(step); } } catch (error) { return c.json({ error: error instanceof Error ? error.message : "Invalid step." }, 400); }
 
@@ -65,27 +79,18 @@ flowRoutes.post("/", requireAuth, requireWorkspacePermission("flows:write"), asy
     return c.json({ error: "Suite not found" }, 404);
   }
 
-  const flow = await prisma.flow.create({
-    data: {
-      name,
-      source,
-      projectId: body.projectId === undefined ? suite?.projectId : await checkedProject(c, body.projectId),
-      steps: JSON.stringify(steps.map(normalizeAssertion)),
-      stepCount: steps.length,
-      userId,
-      workspaceId,
-    },
-  });
-  await prisma.$transaction((tx) => captureFlowRevision(tx, workspaceId, flow.id, userId));
-
-  if (suite) {
-    await prisma.suiteFlow.create({
+  const projectId = body.projectId === undefined ? suite?.projectId : await checkedProject(c, body.projectId);
+  const flow = await prisma.$transaction(async tx => {
+    const created = await tx.flow.create({
       data: {
-        suiteId: suite.id,
-        flowId: flow.id,
+        name, source, projectId, steps: JSON.stringify(steps.map(normalizeAssertion)),
+        stepCount: steps.length, userId, workspaceId,
       },
     });
-  }
+    await captureFlowRevision(tx, workspaceId, created.id, userId);
+    if (suite) await tx.suiteFlow.create({ data: { suiteId: suite.id, flowId: created.id } });
+    return created;
+  });
 
   // If the recorder captured an rrweb event stream during this session,
   // migrate it to a FlowSnapshot row attached to the new flow. The session

@@ -40,6 +40,7 @@ const writes = new Set([
   "POST hosted/administration/requests", "PUT hosted/administration/ai",
   "POST auth/signup-code", "POST auth/signup", "POST auth/signin", "POST auth/signout",
   "POST auth/forgot-password", "POST auth/reset-password", "PATCH auth/me",
+  "POST auth/desktop-handoff", "POST auth/desktop-exchange",
   "POST auth/api-keys", "DELETE auth/api-keys/:id", "POST navbar/resources",
   "POST projects", "PATCH projects/:id", "DELETE projects/:id", "POST projects/move",
   "POST projects/assign-unassigned",

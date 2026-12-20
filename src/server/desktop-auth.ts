@@ -1,25 +1,39 @@
 import { generateOpaqueToken, hashOpaqueToken } from "./connector-auth";
 import { getRedis } from "./redis";
 
-type DesktopHandoff = {
+export type DesktopScope = { suiteId: string; sessionVersion: number };
+
+export type DesktopHandoff = {
   userId: string;
   workspaceId: string;
+  scope?: DesktopScope;
   expiresAt: number;
 };
 
 const HANDOFF_TTL_MS = 60_000;
+export const DESKTOP_PUBLISH_SECONDS = 900;
 const pendingHandoffs = new Map<string, DesktopHandoff>();
 
-export async function createDesktopHandoff(
-  userId: string,
-  workspaceId: string,
+export function createDesktopHandoff(userId: string, workspaceId: string, scope?: DesktopScope) {
+  return storeCredential("qvh_", { userId, workspaceId, scope }, HANDOFF_TTL_MS);
+}
+
+// Only the flow creation route accepts a publishing credential. It cannot be
+// interpreted as a session cookie, an API key or another launch code.
+export function createDesktopPublisher(userId: string, workspaceId: string, scope: DesktopScope) {
+  return storeCredential("qvr_", { userId, workspaceId, scope }, DESKTOP_PUBLISH_SECONDS * 1000);
+}
+
+async function storeCredential(
+  prefix: "qvh_" | "qvr_",
+  grant: Omit<DesktopHandoff, "expiresAt">,
+  lifetime: number,
 ): Promise<string> {
-  const code = generateOpaqueToken("qvh_");
+  const code = generateOpaqueToken(prefix);
   const codeHash = hashOpaqueToken(code);
   const handoff = {
-    userId,
-    workspaceId,
-    expiresAt: Date.now() + HANDOFF_TTL_MS,
+    ...grant,
+    expiresAt: Date.now() + lifetime,
   };
   const redis = await getRedis();
   if (redis) {
@@ -28,7 +42,7 @@ export async function createDesktopHandoff(
         `testimprint:desktop-handoff:${codeHash}`,
         JSON.stringify(handoff),
         "PX",
-        HANDOFF_TTL_MS,
+        lifetime,
       );
       return code;
     } catch {
@@ -39,23 +53,31 @@ export async function createDesktopHandoff(
   return code;
 }
 
-export async function consumeDesktopHandoff(
-  code: string,
-): Promise<DesktopHandoff | null> {
+export async function consumeDesktopHandoff(code: string) {
+  return code.startsWith("qvh_") ? readCredential(code, true) : null;
+}
+
+export async function getDesktopPublisher(token: string) {
+  return token.startsWith("qvr_") ? readCredential(token, false) : null;
+}
+
+async function readCredential(code: string, consume: boolean): Promise<DesktopHandoff | null> {
   const codeHash = hashOpaqueToken(code);
   const redis = await getRedis();
   if (redis) {
     try {
-      const raw = await redis.getdel(`testimprint:desktop-handoff:${codeHash}`);
-      if (!raw) return null;
-      const handoff = JSON.parse(raw) as DesktopHandoff;
-      return handoff.expiresAt > Date.now() ? handoff : null;
+      const key = `testimprint:desktop-handoff:${codeHash}`;
+      const raw = consume ? await redis.getdel(key) : await redis.get(key);
+      if (raw) {
+        const handoff = JSON.parse(raw) as DesktopHandoff;
+        return handoff.expiresAt > Date.now() ? handoff : null;
+      }
     } catch {
       // A locally-created handoff may still exist if Redis was unavailable.
     }
   }
   const handoff = pendingHandoffs.get(codeHash);
-  pendingHandoffs.delete(codeHash);
+  if (consume) pendingHandoffs.delete(codeHash);
 
   if (!handoff || handoff.expiresAt <= Date.now()) return null;
   return handoff;

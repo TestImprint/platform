@@ -14,24 +14,30 @@ Use **Record test**, **New API test** or **Generate with AI** to create a test. 
 
 ## Recording a flow
 
-TestImprint captures flows two ways:
+In the hosted beta, record on your device with one of the private previews. Use test accounts and review field values, URLs and selectors before sharing a recording.
 
 ### Chrome extension recorder
 
-Install the extension from the **Recorder** page in the dashboard. Once pinned to your toolbar:
+1. Extract Browser Recorder 1.1.2 or later. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+2. In the recorder settings choose **Use TestImprint Cloud** and save. For self-hosting, enter your server origin instead. Sign in to the dashboard in the same Chrome profile. Keep a dashboard tab open for Cloud saves.
+3. On the site you want to test, select **Start recording** in the popup. Perform the actions, reopen the popup and stop recording.
+4. Review the steps and give the flow a name. Check the destination workspace and, in Cloud, choose a project or leave it unassigned. Select **Save flow**.
 
-1. Click the extension icon and choose **Start recording**.
-2. Use your app normally - click links, fill forms, navigate.
-3. Click **Stop** when done. The extension uploads the captured steps to your active workspace.
+If the dashboard is closed, the extension keeps your draft. Reopen the dashboard and try again. If you changed accounts or workspaces, reopen the extension and confirm the destination.
 
-The extension records:
+### Desktop Recorder in the hosted beta
 
-- **Navigations** (URL changes)
-- **Clicks** (with stable selectors derived from `data-testid`, `role`, `aria-label`, ids, and structural fallbacks)
-- **Inputs** (typed text - sensitive fields are masked)
-- **Submits** (form submissions)
+Use Desktop Recorder 0.1.1 or later with the `testimprint://` handler registered. Sign in with a password or personal Google account. You need permission to edit both flows and suites.
+
+1. Open a suite and select **Open desktop recorder**. Allow your browser to launch the app within one minute.
+2. In **Web** mode, record a short browser flow, stop and review the steps. Select **Publish** within 15 minutes. The flow inherits the suite’s project.
+3. Return to the suite and select **Refresh flows**. If the connection expired, launch the recorder again from that suite.
+
+Native and terminal recordings stay local. Cloud excludes element thumbnails and captured variable previews. A capture reads the current value during replay. Recording does not start a test run.
 
 ### Cloud recorder
+
+The following server-side recorder is available in self-hosted installations. The hosted beta uses the local recorders described above.
 
 Open **Test library → Cloud Recorder** or choose **Record a test** on the dashboard. Each recording opens a fresh Chromium session on the server. The server needs access to the site, and you may need to sign in again.
 

@@ -1,5 +1,6 @@
 import { ItemProject, ProjectBadge } from "@/components/Projects";
 import { can } from "@/lib/permissions";
+import { fetchJson } from "@/lib/fetch-json";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import Icon from "./navbar/Icon";
@@ -112,6 +113,7 @@ export default function SuiteDetailClient({
   const runner = useHostedRunner();
   const workspace = user?.activeWorkspace;
   const editable = can(workspace, "suites:write");
+  const canRecord = editable && can(workspace, "flows:write");
   const canSaveProfile = editable && can(workspace, "quality:manage");
   const canRun = can(workspace, "runs:execute");
   const canManageSchedules = can(workspace, "schedules:manage");
@@ -125,6 +127,8 @@ export default function SuiteDetailClient({
   const runs = suite.runs || [];
   const [schedules, setSchedules] = useState<SuiteScheduleRef[]>(suite.schedules || []);
   const [selectedFlowId, setSelectedFlowId] = useState("");
+  const [recorder, setRecorder] = useState<"idle" | "opening" | "prompted" | "refreshing" | "updated">("idle");
+  const [recorderError, setRecorderError] = useState("");
   const [runUrl, setRunUrl] = useState("");
   const [runLocationId, setRunLocationId] = useState("cloud");
   const [scheduleName, setScheduleName] = useState("");
@@ -355,16 +359,57 @@ export default function SuiteDetailClient({
   }
 
   async function launchDesktopRecorder() {
+    if (!user || !workspace || !canRecord) return;
+    setRecorder("opening");
+    setRecorderError("");
     try {
-      const res = await fetch("/api/auth/desktop-handoff", { method: "POST" });
-      if (!res.ok) throw new Error("Could not authorize the desktop recorder");
-      const { code } = (await res.json()) as { code: string };
+      const res = await fetch("/api/auth/desktop-handoff", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json", "X-Workspace": workspace.id,
+          ...(runner.hosted ? { "X-Recorder-User": user.id } : {}),
+        },
+        body: JSON.stringify({ suiteId: suite.id }),
+      });
+      if (!res.ok) {
+        setRecorder("idle");
+        setRecorderError(res.status === 401 ? "Sign in again to connect the recorder."
+          : res.status === 403 && runner.hosted ? "Sign in with your password or personal Google account and check that you can edit suites and flows."
+          : res.status === 404 || res.status === 409 ? "Reopen this suite in the correct workspace."
+          : "Could not connect the recorder. Try again in a moment.");
+        return;
+      }
+      const { code } = await res.json();
+      if (typeof code !== "string" || !code.startsWith("qvh_")) throw new Error();
       const platformUrl = window.location.origin;
-      const deepLink = `testimprint://record?url=${encodeURIComponent(runUrl || platformUrl)}&suiteId=${encodeURIComponent(suite.id)}&platformUrl=${encodeURIComponent(platformUrl)}&code=${encodeURIComponent(code)}`;
-      window.location.href = deepLink;
-    } catch (err) {
-      console.error("Failed to launch recorder", err);
-      alert("Failed to launch desktop recorder. Ensure you are logged in.");
+      const url = runner.hosted ? (executionProfile.environmentIds.length ? "" : runUrl.trim()) : runUrl || platformUrl;
+      // Never persist a single-use code in component state or the rendered page.
+      const launch = document.createElement("a");
+      launch.href = "testimprint://record?" + new URLSearchParams({ url, suiteId: suite.id, platformUrl, code });
+      launch.rel = "noreferrer";
+      launch.click();
+      setRecorder("prompted");
+    } catch {
+      setRecorder("idle");
+      setRecorderError("Could not open TestImprint Recorder. Check your connection and installation, then try again.");
+    }
+  }
+
+  async function refreshRecordedFlows() {
+    if (!workspace) return;
+    setRecorder("refreshing");
+    setRecorderError("");
+    try {
+      const updated = await fetchJson<Props["suite"]>(`/api/suites/${suite.id}`, { headers: { "X-Workspace": workspace.id } });
+      const next = updated.suiteFlows?.map(({ flow }) => flow) ?? updated.flows;
+      const ids = new Set(next.map(flow => flow.id));
+      setFlows(next);
+      setAvailable(current => current.filter(flow => !ids.has(flow.id)));
+      setSelectedFlowId(id => ids.has(id) ? "" : id);
+      setRecorder("updated");
+    } catch {
+      setRecorderError("Could not refresh the flows. Check your workspace and try again.");
+      setRecorder("prompted");
     }
   }
 
@@ -581,10 +626,31 @@ export default function SuiteDetailClient({
             <article className="panel p-0 overflow-hidden">
               <div className="border-b border-white/5 px-6 py-5 bg-white/[0.02] flex items-center justify-between">
                 <h2 className="font-display text-lg font-bold text-white">{flows.length} flow{flows.length !== 1 && "s"} in this suite</h2>
-                {!runner.hosted && editable && can(workspace, "flows:write") && <button type="button" onClick={launchDesktopRecorder} className="tl-btn"><Icon name="record"/>Record New Flow (Desktop)</button>}
+                {canRecord && (
+                  <button type="button" onClick={launchDesktopRecorder} className="tl-btn"
+                    disabled={recorder === "opening" || recorder === "refreshing"}>
+                    <Icon name="record"/>
+                    {recorder === "opening" ? "Connecting…" : runner.hosted ? "Open desktop recorder" : "Record New Flow (Desktop)"}
+                  </button>
+                )}
               </div>
 
               <div className="p-6">
+                {canRecord && runner.hosted && (
+                  <div className="mb-4 space-y-2 text-[13px] leading-5 text-[var(--ink)]">
+                    <p role="status">
+                      {recorder === "updated" ? "List refreshed. New browser flows appear here after you publish them from Web mode."
+                        : recorder === "idle" || recorder === "opening" ? "Use Web mode in TestImprint Recorder 0.1.1 or later. Cloud accepts browser flows only."
+                        : "Allow the browser to open TestImprint Recorder within one minute. Record in Web mode, choose Publish, then refresh the flows here."}
+                    </p>
+                    {recorder !== "idle" && recorder !== "opening" && (
+                      <button type="button" className="tl-btn" disabled={recorder === "refreshing"} onClick={refreshRecordedFlows}>
+                        <Icon name="refresh"/>{recorder === "refreshing" ? "Refreshing…" : "Refresh flows"}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {canRecord && recorderError && <p className="tl-error" role="alert">{recorderError}</p>}
                 {/* Add flow */}
                 {editable && (available.length > 0 ? (
                   <div className="mb-6 flex gap-3">
@@ -594,7 +660,7 @@ export default function SuiteDetailClient({
                     </select>
                     <button type="button" onClick={addFlow} disabled={!selectedFlowId} className="rounded-xl border border-white/10 bg-white/10 px-5 py-3 text-sm font-bold text-white transition-all hover:bg-white/20 disabled:opacity-50">Add</button>
                   </div>
-                ) : (
+                ) : runner.hosted && canRecord ? null : (
                   <div className="mb-6 rounded-xl border border-white/5 bg-white/5 px-4 py-3 text-sm text-slate-400 text-center">
                     No available flows to add. Go to the Dashboard to create a new flow.
                   </div>
@@ -603,7 +669,7 @@ export default function SuiteDetailClient({
                 <div className="grid gap-3">
                   {flows.length === 0 ? (
                     <div className="rounded-xl border border-white/5 bg-white/5 px-6 py-8 text-center text-sm text-slate-400">
-                      No flows in this suite yet.{editable && " Add one above."}
+                      No flows in this suite yet.{editable && available.length > 0 && " Add one above."}
                     </div>
                   ) : (
                     flows.map((flow) => (
@@ -611,7 +677,7 @@ export default function SuiteDetailClient({
                         <div>
                           <Link className="font-semibold hover:text-cyan-300" to="/dashboard/flows/$id" params={{ id: flow.id }}>{flow.name}</Link> {flow.projectId !== suite.projectId && <ProjectBadge id={flow.projectId} force />}
                           <span className="mt-2 flex gap-2 text-xs font-medium text-slate-500">
-                            <span className="bg-white/5 px-2 py-1 rounded-md">{flow.stepCount} steps</span>
+                            <span className="bg-white/5 px-2 py-1 rounded-md">{flow.stepCount} step{flow.stepCount === 1 ? "" : "s"}</span>
                             <span className="bg-white/5 px-2 py-1 rounded-md">{flow.source}</span>
                           </span>
                         </div>

@@ -24,6 +24,7 @@ export type AppEnv = {
     auditRecorded?: boolean;
     isApiKey: boolean;
     apiKeyScopes: string[];
+    desktopSuiteId?: string;
     connectorLocationId: string;
     connectorUserId: string;
     connectorWorkspaceId: string;

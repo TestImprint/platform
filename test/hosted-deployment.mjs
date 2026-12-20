@@ -53,7 +53,7 @@ await withHostedAuth("production", async ({ prisma }) => {
     ["POST", "flows/generate"], ["POST", "test-plans/example/run"], ["POST", "quality/clusters/example/rerun"],
     ["GET", "platform-ops/backups"], ["GET", "auth/sso"], ["POST", "auth/sso/example/callback"],
     ["GET", "update-center"], ["POST", "update-center/requests"], ["GET", "update-center/system"],
-    ["POST", "auth/desktop-handoff"], ["POST", "governance/projects"], ["POST", "workspaces"],
+    ["POST", "governance/projects"], ["POST", "workspaces"],
     ["POST", "ai-studio/runs"], ["POST", "team-lab/drafts/example/validate"],
     ["GET", "scim/v2/Users"], ["GET", "record-ws"], ["GET", "picker-ws"],
     ["POST", "runs/example/share"], ["GET", "admin/workspaces"], ["POST", "new-unreviewed-route"],

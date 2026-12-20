@@ -47,11 +47,11 @@ function peer(c: Context) {
   }
 }
 
-export function limitHostedAuth(c: Context, action: Purpose | "signin" | "signup-mail" | "reset-mail" | "google" | "sso" | "beta", email = "") {
+export function limitHostedAuth(c: Context, action: Purpose | "signin" | "signup-mail" | "reset-mail" | "google" | "sso" | "beta" | "recorder", email = "") {
   c.header("Cache-Control", "no-store");
   const mail = action.endsWith("-mail");
   if (!withinLimit(action + ":ip:" + peer(c), mail ? 30 : 60) ||
-      (action !== "google" && action !== "sso" && !withinLimit(action + ":email:" + email.slice(0, 254).toLowerCase(), mail ? 3 : 10))) {
+      (action !== "google" && action !== "sso" && action !== "recorder" && !withinLimit(action + ":email:" + email.slice(0, 254).toLowerCase(), mail ? 3 : 10))) {
     throw new HTTPException(429, { message: "Too many requests. Try again in 10 minutes." });
   }
 }
