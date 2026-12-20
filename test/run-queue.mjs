@@ -16,6 +16,10 @@ const migrate = spawnSync(process.execPath, ["node_modules/prisma/build/index.js
 assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
 const { PrismaClient } = await import("@prisma/client");
 const db = new PrismaClient();
+process.env.TESTIMPRINT_DEPLOYMENT_MODE = "self-hosted";
+process.env.RUN_QUEUE_WORKER_DISABLED = "0";
+delete process.env.TESTIMPRINT_UPDATE_DIR;
+globalThis.prisma = new PrismaClient({ log: [{ level: "query", emit: "event" }] });
 const queue = await import("../src/server/run-queue.ts");
 const { prisma: globalDb } = await import("../src/server/db.ts");
 try {
@@ -43,6 +47,34 @@ try {
   const workspace = await db.workspace.create({ data: { name: "Queue", slug: "queue-test", ownerId: user.id } });
   const flow = await db.flow.create({ data: { name: "Queue", steps: "[]", userId: user.id, workspaceId: workspace.id } });
   const data = { flowId: flow.id, userId: user.id, workspaceId: workspace.id, targetUrl: "about:blank" };
+  // A cold API may be writing the first quality policy on the same SQLite
+  // database. An idle poll must still recover leases, but never take a write lock.
+  const { startRunQueueWorker, stopRunQueueWorker } = await import("../src/server/run-launcher.ts");
+  const { getQualityPolicy } = await import("../src/server/quality-intelligence.ts");
+  const queries = [];
+  globalDb.$on("query", ({ query }) => queries.push(query));
+  const checkIdlePoll = async () => {
+    queries.length = 0;
+    try {
+      await startRunQueueWorker();
+    } finally {
+      await stopRunQueueWorker();
+    }
+    assert(queries.some(sql => sql.includes("workerLeaseExpiresAt")), "lease recovery must still run");
+    assert.deepEqual(queries.filter(sql => /^(BEGIN|UPDATE|DELETE|INSERT)/i.test(sql.trim())), []);
+  };
+  await checkIdlePoll();
+  const leased = await db.run.create({ data: { ...data, workerClaimToken: "held", workerLeaseExpiresAt: new Date(Date.now() + 60_000) } });
+  await checkIdlePoll();
+  await db.run.delete({ where: { id: leased.id } });
+  const policy = await getQualityPolicy(workspace.id);
+  await db.qualityPolicy.update({ where: { workspaceId: workspace.id }, data: { retryLimit: 3 } });
+  queries.length = 0;
+  const saved = await getQualityPolicy(workspace.id);
+  assert.equal(saved.id, policy.id);
+  assert.equal(saved.retryLimit, 3);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /^SELECT /);
   const runs = await Promise.all(Array.from({ length: 5 }, () => db.run.create({ data })));
   const claims = (await Promise.all(Array.from({ length: 8 }, () => queue.claimNextRun(db)))).filter(Boolean);
   assert.equal(claims.length, 2, "atomic claims must enforce shared concurrency without Redis");
