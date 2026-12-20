@@ -2,6 +2,12 @@
 
 The bundled deployment runs one API, local workers, and SQLite on a single host. Keep the database, screenshots, and snapshots on persistent volumes. Redis is optional for shared one-use authentication handoffs; the database is the durable source of queued jobs.
 
+## SQLite concurrency
+
+Each runtime client queues queries on a single SQLite connection by default. This keeps concurrent writes from blocking transaction completion on small hosts. Worker processes still have independent clients and share the same database. The application preserves an explicit `connection_limit` in the database URL. For Compose, check `TESTIMPRINT_DATABASE_URL` if an existing override sets a higher limit. Keep the original file path and volume when changing pool settings.
+
+Review the application logs alongside readiness. A healthy HTTP response alone cannot rule out errors in scheduled maintenance, lease cleanup or queue polling. Investigate socket timeouts and worker errors before promotion.
+
 ## Health and workers
 
 - `GET /healthz` checks that the HTTP process responds.

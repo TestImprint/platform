@@ -15,7 +15,12 @@ await writeFile(database, "");
 const migrate = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env: process.env, encoding: "utf8" });
 assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
 const { PrismaClient } = await import("@prisma/client");
-const db = new PrismaClient();
+const { createRuntimePrismaClient, sqliteRuntimeUrl } = await import("../src/server/platform-runner-env.ts");
+assert.equal(sqliteRuntimeUrl(undefined), undefined);
+assert.equal(sqliteRuntimeUrl("file:local.db"), "file:local.db?connection_limit=1");
+assert.equal(sqliteRuntimeUrl("file:/a b/db?socket_timeout=8"), "file:/a b/db?socket_timeout=8&connection_limit=1");
+assert.equal(sqliteRuntimeUrl("file:local.db?x=a&connection_limit=3"), "file:local.db?x=a&connection_limit=3");
+const db = createRuntimePrismaClient();
 process.env.TESTIMPRINT_DEPLOYMENT_MODE = "self-hosted";
 process.env.RUN_QUEUE_WORKER_DISABLED = "0";
 delete process.env.TESTIMPRINT_UPDATE_DIR;
@@ -66,7 +71,19 @@ try {
   await checkIdlePoll();
   const leased = await db.run.create({ data: { ...data, workerClaimToken: "held", workerLeaseExpiresAt: new Date(Date.now() + 60_000) } });
   await checkIdlePoll();
+  queries.length = 0;
+  await queue.expireRunClaim(leased.id, "former-owner");
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /^SELECT /);
+  assert((await db.run.findUniqueOrThrow({ where: { id: leased.id } })).workerLeaseExpiresAt > new Date());
+  await queue.expireRunClaim(leased.id, "held");
+  assert.equal((await db.run.findUniqueOrThrow({ where: { id: leased.id } })).workerLeaseExpiresAt.getTime(), 0);
   await db.run.delete({ where: { id: leased.id } });
+  // Exercise the actual runtime pool with simultaneous API and background writes.
+  await Promise.all(Array.from({ length: 4 }, (_, index) => db.$transaction(async tx => {
+    const row = await tx.run.create({ data: { ...data, targetUrl: "fixture-" + index } });
+    await tx.run.delete({ where: { id: row.id } });
+  })));
   // The watchdog polls managed data cleanup in parallel with connector
   // updates. An empty cleanup queue must not reserve the SQLite writer.
   const { claimRunDataCleanup } = await import("../src/server/managed-data.ts");
@@ -147,7 +164,12 @@ try {
 
   // Persist an orphan claim in another process, then recover after its death.
   const orphanId = runs.find((run) => !claims.some((claim) => claim.runId === run.id)).id;
-  const childSource = `import { PrismaClient } from '@prisma/client'; import { claimNextRun } from './src/server/run-queue.ts'; const db = new PrismaClient(); const claim = await claimNextRun(db, ${JSON.stringify(orphanId)}); console.log(JSON.stringify(claim)); setInterval(() => {}, 1000);`;
+  const childSource = `import { PrismaClient } from '@prisma/client'; import { claimNextRun } from './src/server/run-queue.ts'; const { createRuntimePrismaClient, sqliteRuntimeUrl } = await import("../src/server/platform-runner-env.ts");
+assert.equal(sqliteRuntimeUrl(undefined), undefined);
+assert.equal(sqliteRuntimeUrl("file:local.db"), "file:local.db?connection_limit=1");
+assert.equal(sqliteRuntimeUrl("file:/a b/db?socket_timeout=8"), "file:/a b/db?socket_timeout=8&connection_limit=1");
+assert.equal(sqliteRuntimeUrl("file:local.db?x=a&connection_limit=3"), "file:local.db?x=a&connection_limit=3");
+const db = createRuntimePrismaClient(); const claim = await claimNextRun(db, ${JSON.stringify(orphanId)}); console.log(JSON.stringify(claim)); setInterval(() => {}, 1000);`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childSource], { env: process.env, stdio: ["ignore", "pipe", "inherit"] });
   const orphan = await new Promise((resolve, reject) => {
     let output = "";

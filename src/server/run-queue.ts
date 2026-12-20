@@ -211,8 +211,9 @@ export async function recoverExpiredRunClaims(
 
 /** A child which exits before acknowledging completion remains recoverable. */
 export async function expireRunClaim(runId: string, token: string): Promise<void> {
-  await prisma.run.updateMany({
-    where: { id: runId, workerClaimToken: token, qualityFinalizedAt: null },
-    data: { workerLeaseExpiresAt: new Date(0) },
-  });
+  const where = { id: runId, workerClaimToken: token, qualityFinalizedAt: null };
+  // A normal exit has already released the claim. Avoid taking the writer
+  // while the next job is dispatched. A late exit must still match the token.
+  if (!await prisma.run.findFirst({ where, select: { id: true } })) return;
+  await prisma.run.updateMany({ where, data: { workerLeaseExpiresAt: new Date(0) } });
 }
