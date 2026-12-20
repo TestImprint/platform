@@ -1100,6 +1100,8 @@ model Release {
   description String?
   status      String @default("draft")
   targetDate  DateTime?
+  securityCommitSha String?
+  securityReportId String?
   testPlans   TestPlan[]
   requirements Requirement[]
   createdAt   DateTime @default(now())

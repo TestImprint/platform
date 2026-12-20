@@ -3048,11 +3048,241 @@ paths:
             content: { application/json: { schema: { $ref: '#/components/schemas/QualityOverview' } } }
           }
 
+  /api/quality/security-policy:
+    put:
+      operationId: updateSecurityPolicy
+      tags: [ Quality ]
+      summary: Update only the workspace security checks and report threshold
+      description: Available on Cloud and self-hosted. Requires quality:manage and admin API scope. Omitted fields stay unchanged. Existing reports retain their original threshold.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecurityPolicyUpdate' }
+      responses:
+        '200':
+          description: Updated workspace policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QualityPolicy' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: Request too large }
+
+  /api/security-defects/{reportId}:
+    parameters:
+      - { name: reportId, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listSecurityDefects
+      tags: [ Quality ]
+      summary: List workspace defects linked to retained findings in one report
+      responses:
+        '200':
+          description: One entry per linked finding index in this report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [defects]
+                properties:
+                  defects:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/SecurityDefect' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createSecurityDefect
+      tags: [ Quality ]
+      summary: Assign a finding to a workspace member or return its existing defect
+      description: Requires defects:manage and write API scope. Matching report names, formats and finding fingerprints reuse the same workspace defect. Older findings without fingerprints use the report ID and index. This operation leaves external trackers untouched.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [index, assigneeId]
+              properties:
+                index: { type: integer, minimum: 0, maximum: 99, description: Zero-based position in the retained findings array }
+                assigneeId: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: Existing defect with its assignment unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityDefect' }
+        '201':
+          description: Assigned workspace defect
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityDefect' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { description: Request too large }
+
+  /api/security-defects/{reportId}/{index}:
+    patch:
+      operationId: updateSecurityDefect
+      tags: [ Quality ]
+      summary: Change a linked defect's status and assignment
+      description: Requires defects:manage and write API scope. Send the current defect version and an active workspace member ID. Updates leave the report decision unchanged.
+      parameters:
+        - { name: reportId, in: path, required: true, schema: { type: string } }
+        - { name: index, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 99 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, status, assigneeId]
+              properties:
+                version: { type: integer, minimum: 1 }
+                status: { type: string, enum: [open, in_progress, resolved] }
+                assigneeId: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: Updated defect and new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityDefect' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Another editor changed the defect. Refresh before retrying. }
+        '413': { description: Request too large }
+
+  /api/security-guidance/{reportId}/{index}:
+    parameters:
+      - { name: reportId, in: path, required: true, schema: { type: string, maxLength: 128 } }
+      - { name: index, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 99 } }
+    get:
+      operationId: previewSecurityGuidance
+      tags: [ Quality ]
+      security: [{ cookieAuth: [] }]
+      summary: Get local remediation advice and preview the optional AI request
+      description: Requires a user session. This preview makes no provider request. A null destination means AI guidance is unavailable for the current member or workspace.
+      responses:
+        '200':
+          description: Local guidance, permitted evidence and current provider destination
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityGuidancePreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: requestSecurityGuidance
+      tags: [ Quality ]
+      security: [{ cookieAuth: [] }]
+      summary: Request AI guidance for the previewed finding
+      description: Requires a user session, runs:review and explicit consent for this request. Only the format, severity and category from the preview are sent as evidence. Cloud requires the configured app Origin, an eligible workspace, owner opt-in and available budget.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId, version, consent, provider, model]
+              properties:
+                workspaceId: { type: string, minLength: 1, maxLength: 128 }
+                version: { type: integer, minimum: 1 }
+                consent: { type: boolean, const: true }
+                provider: { $ref: '#/components/schemas/SecurityGuidanceProvider' }
+                model: { type: string, minLength: 1, maxLength: 160 }
+      responses:
+        '200':
+          description: Suggested review and verification steps selected from approved text
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reason, action, verification]
+                properties:
+                  reason: { type: string }
+                  action: { type: string }
+                  verification: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Workspace, report or destination changed, or budget is unavailable }
+        '413': { description: Request too large }
+        '429': { description: Cloud request rate or monthly usage limit reached }
+        '502': { description: Could not obtain valid guidance }
+        '503': { description: AI connection unavailable }
+
+  /api/security-guidance/consent:
+    put:
+      operationId: updateHostedSecurityGuidanceConsent
+      tags: [ Quality ]
+      security: [{ cookieAuth: [] }]
+      summary: Enable or withdraw workspace consent for the Cloud security guidance pilot
+      description: Cloud only. Requires the configured app Origin and the owner's primary sign-in session with workspace:manage. SSO sessions and API keys cannot change consent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId, enabled]
+              properties:
+                workspaceId: { type: string, minLength: 1, maxLength: 128 }
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: Workspace preference saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, const: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Hosted consent is unavailable on self-hosted deployments }
+        '409': { description: Workspace changed }
+        '413': { description: Request too large }
+
+  /api/navbar/activity:
+    get:
+      operationId: getNavbarActivity
+      tags: [ Quality ]
+      security: [{ cookieAuth: [] }]
+      summary: Read active runs and workspace notifications
+      description: Requires a user session. Security notifications link to up to five failed reports from the last seven days in the active workspace.
+      parameters:
+        - { name: runsOnly, in: query, description: Set to 1 to omit notifications, schema: { type: string, enum: ['1'] } }
+      responses:
+        '200':
+          description: Active runs and optional notifications
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NavbarActivity' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/quality/security-reports:
     get:
       operationId: listSecurityReports
       tags: [ Quality ]
-      summary: Read the current threshold and up to twenty recent workspace report summaries
+      summary: Read the current threshold and recent workspace report summaries
+      description: Returns up to 20 reports, newest first. Supply a report ID to append that submission if it falls outside the recent history. Unknown and out-of-workspace IDs return 404.
+      parameters:
+        - { name: report, in: query, schema: { type: string, pattern: '^[a-zA-Z0-9_-]{1,160}$' } }
       responses:
         '200':
           description: Latest submissions, newest first
@@ -3065,12 +3295,17 @@ paths:
                   threshold: { $ref: '#/components/schemas/VulnerabilityThreshold' }
                   reports:
                     type: array
+                    maxItems: 21
                     items: { $ref: '#/components/schemas/VulnerabilityReport' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: submitSecurityReport
       tags: [ Quality ]
       summary: Evaluate an existing SARIF or npm audit report against the workspace policy
-      description: Requires runs:execute permission and write API scope. Reports are limited to 4 MiB.
+      description: Requires runs:execute and write API scope. Submit up to 4 MiB of SARIF 2.1.0 or npm audit v2 JSON. The stored summary includes counts for all findings and up to 100 redacted labels. A failed threshold still returns 201.
       requestBody:
         required: true
         content:
@@ -3133,7 +3368,8 @@ paths:
     put:
       tags: [ Quality ]
       operationId: qualityUpdatePolicy
-      summary: Replace workspace quality gates
+      summary: Update workspace quality gates
+      description: Self-hosted only. Requires quality:manage and admin API scope. Use PUT /api/quality/security-policy for Cloud security settings.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/QualityPolicy' } } }
@@ -3646,7 +3882,10 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {}
+              schema:
+                type: array
+                maxItems: 200
+                items: { $ref: '#/components/schemas/ReleaseSummary' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -3660,13 +3899,14 @@ paths:
         - Test cases
       operationId: postApiReleases
       summary: Create release
+      description: Requires planning:write and write API scope. Configure security requirements and approve the release with separate PATCH requests.
       parameters: []
       responses:
         "201":
           description: Success
           content:
             application/json:
-              schema: {}
+              schema: { $ref: '#/components/schemas/ReleaseRecord' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -3698,7 +3938,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {}
+              schema: { $ref: '#/components/schemas/ReleaseDetail' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -3711,7 +3951,8 @@ paths:
       tags:
         - Test cases
       operationId: patchApiReleasesId
-      summary: Update release or its readiness state
+      summary: Edit a release, configure its security gate or approve readiness
+      description: Requires planning:write. Changing or removing the gate, approving a release and editing a locked release require a user session with quality:manage. A project-only move is exempt from the extra permission. Send securityGate separately from other edits. Pass expectedUpdatedAt to guard against a stale release revision. Approval rechecks the pinned evidence and returns 409 if readiness fails or the release changed.
       parameters:
         - name: id
           in: path
@@ -3723,7 +3964,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {}
+              schema: { $ref: '#/components/schemas/ReleaseDetail' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -3737,12 +3978,12 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ReleaseInput"
+              $ref: "#/components/schemas/ReleasePatch"
     delete:
       tags:
         - Test cases
       operationId: deleteApiReleasesId
-      summary: Delete an editable release
+      summary: Delete an empty draft release with no security gate
       parameters:
         - name: id
           in: path
@@ -13005,6 +13246,94 @@ components:
       properties:
         error: { type: string }
 
+    SecurityPolicyUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        securityMode: { type: string, enum: ['off', report, enforce] }
+        securityChecks:
+          type: array
+          items: { type: string, enum: [https, nosniff, csp, referrer, hsts] }
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+        vulnerabilityThreshold: { $ref: '#/components/schemas/VulnerabilityThreshold' }
+
+    SecurityDefect:
+      type: object
+      required: [id, index, version, status, assigneeId]
+      properties:
+        id: { type: string }
+        index: { type: integer, minimum: 0, maximum: 99, description: Zero-based position in the requested report's findings array }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [open, in_progress, resolved] }
+        assigneeId: { type: string }
+
+    SecurityGuidanceProvider:
+      type: string
+      enum: [anthropic, openai, openrouter, deepseek, ollama]
+
+    SecurityGuidancePreview:
+      type: object
+      required: [version, evidence, local, destination, pilot]
+      properties:
+        version: { type: integer, minimum: 1 }
+        evidence:
+          type: object
+          required: [format, severity, category]
+          properties:
+            format: { type: string, enum: [sarif, npm-audit] }
+            severity: { type: string, enum: [critical, high, moderate, low, info] }
+            category: { type: string, enum: [dependency, authorization, validation, privacy, rule] }
+        local: { type: string }
+        destination:
+          type: [object, 'null']
+          required: [provider, model]
+          properties:
+            provider: { $ref: '#/components/schemas/SecurityGuidanceProvider' }
+            model: { type: string }
+        pilot:
+          type: [object, 'null']
+          required: [optedIn, available, paused, owner]
+          properties:
+            optedIn: { type: boolean }
+            available: { type: boolean }
+            paused: { type: boolean }
+            owner: { type: boolean }
+
+    NavbarActivity:
+      type: object
+      required: [running, queued, runs]
+      properties:
+        running: { type: integer }
+        queued: { type: integer }
+        runs:
+          type: array
+          items:
+            type: object
+            required: [id, title, href, createdAt, status, total, completed]
+            properties:
+              id: { type: string }
+              title: { type: string }
+              href: { type: string }
+              createdAt: { type: string, format: date-time }
+              status: { type: string, enum: [queued, running] }
+              total: { type: integer }
+              completed: { type: integer }
+        notifications:
+          type: array
+          items:
+            type: object
+            required: [id, kind, title, detail, href, createdAt]
+            properties:
+              id: { type: string }
+              kind: { type: string, enum: [security, failure, mention, assignment, approval] }
+              title: { type: string }
+              detail: { type: string }
+              href: { type: string }
+              createdAt: { type: string, format: date-time }
+
     VulnerabilityThreshold:
       type: string
       enum: [report, critical, high, moderate, low]
@@ -13021,7 +13350,19 @@ components:
         threshold: { $ref: '#/components/schemas/VulnerabilityThreshold' }
         blocking: { type: integer, minimum: 0 }
         total: { type: integer, minimum: 0 }
-        counts: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+        coverageKey:
+          description: Optional workspace-specific key for matching the set of reporting tools across submissions.
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        counts:
+          type: object
+          required: [critical, high, moderate, low, info]
+          properties:
+            critical: { type: integer, minimum: 0 }
+            high: { type: integer, minimum: 0 }
+            moderate: { type: integer, minimum: 0 }
+            low: { type: integer, minimum: 0 }
+            info: { type: integer, minimum: 0 }
         findings:
           type: array
           maxItems: 100
@@ -13031,6 +13372,10 @@ components:
             properties:
               id: { type: string }
               severity: { type: string, enum: [critical, high, moderate, low, info] }
+              fingerprint:
+                description: Optional workspace-specific key for a tool and rule or an npm package.
+                type: string
+                pattern: '^[a-f0-9]{64}$'
         truncated: { type: boolean }
     ResponseSecurityReport:
       type: object
@@ -14829,26 +15174,117 @@ components:
       additionalProperties: false
     ReleaseInput:
       type: object
+      additionalProperties: false
+      required: [name]
       properties:
-        name:
-          type: string
-          maxLength: 180
-        description:
-          type:
-            - string
-            - "null"
-        targetDate:
-          type:
-            - string
-            - "null"
-          format: date-time
-        status:
-          type: string
-          enum:
-            - draft
-            - active
-            - released
-            - archived
+        projectId: { type: [string, 'null'], minLength: 1 }
+        name: { type: string, minLength: 1, maxLength: 180 }
+        description: { type: [string, 'null'], maxLength: 8000 }
+        targetDate: { type: [string, 'null'], format: date-time }
+        status: { type: string, enum: [draft, active, archived] }
+
+    ReleasePatch:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          properties:
+            expectedUpdatedAt: { type: string, format: date-time }
+            projectId: { type: [string, 'null'], minLength: 1 }
+            name: { type: string, minLength: 1, maxLength: 180 }
+            description: { type: [string, 'null'], maxLength: 8000 }
+            targetDate: { type: [string, 'null'], format: date-time }
+            status: { type: string, enum: [draft, active, released, archived] }
+        - type: object
+          additionalProperties: false
+          required: [securityGate]
+          properties:
+            expectedUpdatedAt: { type: string, format: date-time }
+            securityGate:
+              description: Set null to disable the gate. Supply a commit with a null reportId to require evidence before approval. Any pinned report must match the exact normalized commit and workspace.
+              type: [object, 'null']
+              additionalProperties: false
+              required: [commitSha, reportId]
+              properties:
+                commitSha: { type: string, pattern: '^[a-fA-F0-9]{7,64}$' }
+                reportId: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+
+    ReleaseRecord:
+      type: object
+      required: [id, workspaceId, userId, projectId, name, description, targetDate, status, securityCommitSha, securityReportId, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        workspaceId: { type: string }
+        userId: { type: string }
+        projectId: { type: [string, 'null'] }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        targetDate: { type: [string, 'null'], format: date-time }
+        status: { type: string, enum: [draft, active, released, archived] }
+        securityCommitSha: { type: [string, 'null'] }
+        securityReportId: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ReleaseSummary:
+      allOf:
+        - { $ref: '#/components/schemas/ReleaseRecord' }
+        - type: object
+          required: [_count]
+          properties:
+            _count:
+              type: object
+              required: [testPlans, requirements]
+              properties:
+                testPlans: { type: integer }
+                requirements: { type: integer }
+
+    ReleaseDetail:
+      allOf:
+        - { $ref: '#/components/schemas/ReleaseRecord' }
+        - type: object
+          required: [plans, requirements, readiness, securityGate]
+          properties:
+            plans: { type: array, items: { type: object, additionalProperties: true } }
+            requirements: { type: array, items: { type: object, additionalProperties: true } }
+            readiness:
+              type: object
+              required: [total, passed, failed, blocked, skipped, retest, untested, pending, stale, requirements, uncoveredRequirements, ready]
+              properties:
+                total: { type: integer }
+                passed: { type: integer }
+                failed: { type: integer }
+                blocked: { type: integer }
+                skipped: { type: integer }
+                retest: { type: integer }
+                untested: { type: integer }
+                pending: { type: integer }
+                stale: { type: integer }
+                requirements: { type: integer }
+                uncoveredRequirements: { type: integer }
+                ready:
+                  type: boolean
+                  description: Requires at least one selected case, current passes for every case in non-archived plans, passing coverage for every active requirement and a passing security gate when enabled.
+            securityGate: { $ref: '#/components/schemas/ReleaseSecurityGate' }
+
+    ReleaseSecurityGate:
+      description: Null when disabled. Only a passed gate satisfies the security requirement. The pinned report keeps its threshold at import time.
+      type: [object, 'null']
+      required: [commitSha, reportId, status, report]
+      properties:
+        commitSha: { type: string }
+        reportId: { type: [string, 'null'] }
+        status: { type: string, enum: [missing, invalid, mismatch, reported, passed, failed] }
+        report:
+          type: [object, 'null']
+          required: [name, createdAt, format, threshold, blocking, total]
+          properties:
+            name: { type: string }
+            createdAt: { type: string, format: date-time }
+            format: { type: string, enum: [sarif, npm-audit] }
+            threshold: { $ref: '#/components/schemas/VulnerabilityThreshold' }
+            blocking: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
+
     TestPlanInput:
       type: object
       properties:

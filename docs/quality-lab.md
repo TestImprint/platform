@@ -63,9 +63,31 @@ An upgrade plan defines ordered version labels, HTTP apply adapters and independ
 
 Each apply action is journaled before its request, with a stable per-job/phase idempotency key. Adapters must honor that key and reconcile uncertain effects. A failed transition triggers the configured rollback adapter followed by independent verification. Rollback also runs after successful plans by default. Unverified rollback leaves a failed gate and `cleanupRequired` evidence. Interrupted work is not replayed; inspect the durable journal and external target before authorizing another plan. Use a dedicated test deployment.
 
+## Security dashboard
+
+Open **Security** in the workspace sidebar. Choose **Import report** for an existing dependency or code analysis report, or **Policy** to configure passive checks on future runs. Keep external analysis in your own CI or runner environment.
+
+### Review changes
+
+In **Findings**, choose a report and an earlier baseline under **Compare with**. Use the same name and format across builds of one project and branch. For example, keep `Checkout main dependencies` separate from `Payments main dependencies`. Select a bar in the severity chart to review that build. The notification bell links to recent reports that failed their threshold.
+
+- **New** findings appear only in the selected report.
+- **Recurring** findings appear in both reports. Check for changes in severity.
+- **Resolved** means the package or rule is absent from the selected report. Confirm that the analysis covered the same scope before closing a defect.
+
+TestImprint compares packages for npm audit and tool/rule pairs for SARIF. It skips comparisons when either summary is incomplete, stable identifiers are missing, or the tool set or comparison key changed. The threshold still uses the full report counts.
+
+Choose **Create defect** to assign a finding to a workspace member. The assignee can open the highlighted finding from the notification bell. Select its status to reassign, resolve or reopen it. Matching findings with stable identifiers in the same series share the defect. A status change leaves the original report verdict intact.
+
+Choose **Remediation** for local guidance. When AI is available, review the proposed destination and limited input before requesting an explanation. The provider receives the report format, general category and severity, without package names, code or raw reports. Cloud requires operator enablement and separate workspace owner consent. Verify the recommendation and retest any fix.
+
+### Export evidence
+
+Use **Evidence** to download CSV or JSON for a review. The export includes the selected report summary, optional baseline, finding changes and recent workspace response checks. The checks span workspace runs and may cover other commits. Review names and identifiers before sharing. These records support compliance reviews without certifying compliance. To make a report a condition of approval, [require security evidence on the release](releases.md#require-security-evidence).
+
 ## Vulnerability reports
 
-Open **Platform Workbench → Deep quality → Security scans** and choose **Import a report**. Pick a format, enter a name, optionally supply the commit SHA, and upload a file or paste JSON. You need **Execute runs** permission (`runs:execute`). Workspace members can review the 20 latest summaries.
+Open **Security → Import report**. Pick a format, enter a name, optionally supply the commit SHA, and upload a file or paste JSON. You need **Execute runs** permission (`runs:execute`). Workspace members can review the 20 latest summaries.
 
 | Existing report | What counts as a finding |
 | --- | --- |
@@ -91,7 +113,7 @@ The helper exits with **0** for passed or report-only, **1** for a threshold fai
 
 ## Automated response checks
 
-In **Quality Center → Quality gates**, open **Security policy**. Select **Report only** first, choose the expectations for your application and save the policy. Use **Enforce** when missing or failed checks should block the quality verdict. **Off** is the default. This setting affects new runs, including schedules. Retries use the original snapshot.
+Open **Security → Policy**. Select **Report only** first, choose the expectations for your application and select **Save run checks**. Use **Enforce** when missing or failed checks should block the quality verdict. **Off** is the default. This setting affects new runs, including schedules. Retries use the original snapshot.
 
 The runner uses responses from ordinary top-level HTTP(S) page navigations and explicit API steps. It sends no additional requests. Redirect hops, embedded frames and setup or cleanup requests are excluded. The check summary stores counts without header values, URLs, cookies or bodies. Standard test evidence follows its own retention policy.
 
@@ -100,7 +122,7 @@ The runner uses responses from ordinary top-level HTTP(S) page navigations and e
 | HTTPS, content type protection, strict transport security | Documents and API steps. Check for HTTPS, `X-Content-Type-Options: nosniff`, or HTTPS with a positive HSTS max-age, respectively. |
 | Content Security Policy and Referrer Policy | Documents only. Check for a nonempty response header. A report-only CSP does not count. Presence does not evaluate the individual directives. |
 
-See **Recent security checks** or open a run to review the counts. If no selected check applies or an observation is missing, the result cannot pass. An API-only flow needs at least one API-compatible expectation. Upgrade private connectors to collect evidence before enforcing. Imported test outcomes and native device runs are excluded. A functional pass can still have a failed quality verdict.
+See **Security → Run checks** or open a run to review the counts. If no selected check applies or an observation is missing, the result cannot pass. An API-only flow needs at least one API-compatible expectation. Upgrade private connectors to collect evidence before enforcing. Imported test outcomes and native device runs are excluded. A functional pass can still have a failed quality verdict.
 
 ## ZAP security scans
 

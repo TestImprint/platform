@@ -224,6 +224,16 @@
 .rl-add-plan :is(button,p), .rl-edit-fields p { grid-column: 1/-1; justify-self: start }
 .rl-details label { display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; color: var(--body); font-size: 13px }
 .rl-details .rl-field { width: 100%; font-weight: 450 }
+.rl-security { min-width: 0; overflow-wrap: anywhere }
+.rl-security-preview { padding: 14px var(--space) 0; width: fit-content }
+.rl-security-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; padding: 15px var(--space); line-height: 1.5; color: var(--body); font-size: 13px }
+.rl-security-body strong { font-size: 14px; font-weight: 600; color: var(--text) }
+.rl-security-summary { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap }
+.rl-security-summary code { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.rl-security-body label.rl-security-remove { grid-template-columns: auto minmax(0,1fr); align-items: center }
+.rl-security-body .rl-actions { flex-wrap: wrap }
+.rl-security-body .rl-link { width: fit-content }
+.rl-security-body .rl-field { text-overflow: ellipsis; max-width: 100% }
 .rl-details > [role=alert] { margin-top: 12px }
 @container releases (max-width: 1040px) {
   .rl-overview { --space: 16px }

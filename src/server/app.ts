@@ -63,6 +63,8 @@ import { locationRoutes } from "./routes/locations";
 import { onboardingRoutes } from "./routes/onboarding";
 import { openapiRoutes } from "./routes/openapi";
 import { publicRoutes } from "./routes/public";
+import { securityDefectRoutes } from "./routes/security-defects";
+import { securityGuidanceRoutes } from "./routes/security-guidance";
 import { qualityRoutes } from "./routes/quality";
 import { qualityAdminRoutes } from "./routes/quality-admin";
 import { qualityLibraryRoutes } from "./routes/quality-library";
@@ -99,6 +101,7 @@ export function createApp(): Hono<AppEnv> {
       if (path === "/api/update-center/system/jobs") maxSize = 4096;
       if (isHosted() && path.startsWith("/api/auth/") && path !== "/api/auth/me") maxSize = 16 * 1024;
       if (isHosted() && (path === "/api/ai-studio/preview" || path.startsWith("/api/hosted/"))) maxSize = 32 * 1024;
+      if (path.startsWith("/api/security-guidance/") || path.startsWith("/api/security-defects/") || path === "/api/quality/security-policy") maxSize = 4096;
       if (path === "/api/quality/security-reports") maxSize = 4 * 1024 * 1024 + 4096;
       if (path === "/api/navbar/resources") maxSize = 16 * 1024;
       if (c.req.method === "POST" && path === "/api/device-lab/apps") maxSize = 256 * 1024 * 1024;
@@ -198,6 +201,8 @@ export function createApp(): Hono<AppEnv> {
   app.route("/api/requirements", requirementRoutes);
   app.route("/api/onboarding", onboardingRoutes);
   app.route("/api/public", publicRoutes);
+  app.route("/api/security-defects", securityDefectRoutes);
+  app.route("/api/security-guidance", securityGuidanceRoutes);
   app.route("/api/quality", qualityRoutes);
   app.route("/api/quality", qualityLibraryRoutes);
   app.route("/api/quality", qualityAdminRoutes);

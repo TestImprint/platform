@@ -60,6 +60,12 @@ function IconFlows({ className }: IconProps) {
   );
 }
 
+function IconSecurity({ className }: IconProps) {
+  return <svg width="16" height="16" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5l-8-3ZM9 12l2 2 4-5" />
+  </svg>;
+}
+
 function IconReleases({ className }: IconProps) {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -237,8 +243,9 @@ const releases: NavItem = { to: "/dashboard/releases", label: "Releases", icon: 
 const cases: NavItem = { to: "/dashboard/test-cases", label: "Test Cases", icon: IconTestCases };
 const suites: NavItem = { to: "/dashboard/suites", label: "Suites", icon: IconSuites };
 const settings: NavItem = { to: "/dashboard/settings", label: "Settings", icon: IconSettings };
-const primaryItems = [home, tests, runs, failures, releases];
-const compactItems = [home, tests, cases, suites, runs, failures];
+const security: NavItem = { to: "/dashboard/security", label: "Security", icon: IconSecurity };
+const primaryItems = [home, tests, runs, failures, security, releases];
+const compactItems = [home, tests, cases, suites, runs, failures, security];
 
 function workspaceInitials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase();

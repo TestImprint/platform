@@ -143,7 +143,7 @@ const descriptions: Record<string, { description: string; keywords?: string }> =
   "browser-cloud": { description: "Configure BrowserStack targets, Local Testing and cloud session evidence.", keywords: "browserstack remote windows mac desktop" },
   "junit-reporting": { description: "Import and export JUnit, Pest and PHPUnit test results.", keywords: "reporter java php skipped report" },
   "automation-codegen": { description: "Review and download runnable Playwright, JUnit, Pest and Appium projects.", keywords: "export code generation typescript java php automation" },
-  "quality-lab": { description: "Explore fuzzing, mutations, source coverage, localization and security scans.", keywords: "pest stryker zap pairwise rollback" },
+  "quality-lab": { description: "Explore fuzzing, mutations, source coverage, localization and security scans.", keywords: "pest stryker zap pairwise rollback security dashboard findings remediation vulnerabilities npm audit SARIF evidence" },
   "data-streams": { description: "Verify database state and realtime protocol messages.", keywords: "postgres sqlite websocket sse grpc graphql sql" },
   "platform-ops": { description: "Review Git sync, deliveries, workers, backups and synthetic monitoring.", keywords: "vault secrets slo restore webhook fleet" },
   "platform-workbench": { description: "Check platform health and find the advanced testing workspaces." },

@@ -1,0 +1,100 @@
+import type { SecurityReportSummary } from "./security-reports";
+import type { SecurityReport, VulnerabilityThreshold } from "./security-policy";
+
+export const levels = ["critical", "high", "moderate", "low", "info"] as const;
+export type ImportedReport = SecurityReportSummary & {
+  id: string;
+  name: string;
+  createdAt: string;
+  commitSha: string | null;
+  threshold: VulnerabilityThreshold;
+  blocking: number;
+  status: "reported" | "passed" | "failed";
+};
+export type RunEvidence = { id: string; flowName: string; createdAt: string; security: SecurityReport };
+export type ReportList = { threshold: VulnerabilityThreshold; reports: ImportedReport[] };
+export type Change = "new" | "recurring" | "resolved" | "uncompared";
+type Finding = ImportedReport["findings"][number];
+export type Compared = Finding & { index: number; change: Change; previous?: Finding["severity"] };
+
+export function sameSeries(report: ImportedReport, other: ImportedReport) {
+  return report.name === other.name && report.format === other.format;
+}
+
+function complete(report: ImportedReport) {
+  return typeof report.coverageKey === "string" && /^[a-f0-9]{64}$/.test(report.coverageKey) && !report.truncated && report.findings.length === report.total &&
+    report.findings.every(f => f.fingerprint && /^[a-f0-9]{64}$/.test(f.fingerprint)) &&
+    new Set(report.findings.map(f => f.fingerprint)).size === report.total;
+}
+
+// Never infer identity from a redacted display label or a position in a list.
+export function compareReports(current: ImportedReport, base?: ImportedReport) {
+  const skip = (reason: string) => ({
+    reason, items: current.findings.map((f, index): Compared => ({ ...f, index, change: "uncompared" })),
+  });
+  if (!current.coverageKey || !complete(current)) return skip("Incomplete or older report. Changes are unavailable.");
+  if (!base) return skip("No earlier report with this name and format in recent history.");
+  if (!sameSeries(current, base) || base.id === current.id || !base.coverageKey || !complete(base)) {
+    return skip("The baseline is incomplete or incompatible. Changes are unavailable.");
+  }
+  if (current.coverageKey !== base.coverageKey) return skip("The tools or comparison key changed. Start a new baseline.");
+  const previous = new Map(base.findings.map((f, i) => [f.fingerprint, { ...f, index: i }]));
+  const items = current.findings.map((f, index): Compared => {
+    const old = previous.get(f.fingerprint);
+    previous.delete(f.fingerprint);
+    return old ? { ...f, index, change: "recurring", previous: old.severity } : { ...f, index, change: "new" };
+  });
+  for (const old of previous.values()) items.push({ ...old, change: "resolved" });
+  return { items, reason: null };
+}
+
+function cleanReport(report: ImportedReport) {
+  const { id, name, format, commitSha, createdAt, threshold, status, total, counts, blocking, truncated } = report;
+  return { id, name, format, commitSha, createdAt, threshold, status, total, counts, blocking, truncated };
+}
+
+// Evidence is deliberately restricted to the visible summaries, excluding raw
+// tool results, fingerprints, AI text, user details and private report contents.
+export function evidenceSnapshot(workspaceId: string, runs: RunEvidence[], report?: ImportedReport, base?: ImportedReport) {
+  const comparison = report && compareReports(report, base);
+  return {
+    schema: "testimprint.security-evidence.v1", workspaceId, exportedAt: new Date().toISOString(),
+    report: report && cleanReport(report), baseline: base && cleanReport(base),
+    comparison: comparison ? comparison.reason ?? "Compared" : "No imported report selected",
+    findings: comparison?.items.map(({ id, severity, change, previous }) => ({ id, severity, change, previous })) ?? [],
+    recentWorkspaceRuns: runs.map(({ id, createdAt, security }) => ({
+      id, createdAt, mode: security.mode, status: security.status, documents: security.documents,
+      apiResponses: security.apiResponses, checks: security.checks.map(({ id, passed, failed, unavailable }) =>
+        ({ id, passed, failed, unavailable })),
+    })),
+    scope: "Imported findings are package or rule summaries. Resolved means absent in the selected report. Recent workspace runs are independent evidence. This export does not certify compliance.",
+  };
+}
+
+export function evidenceCsv(evidence: ReturnType<typeof evidenceSnapshot>) {
+  const rows: (string | number | undefined)[][] = [
+    ["Type", "Evidence ID", "Date UTC", "Commit", "Policy", "Result", "Item", "Severity", "Change", "Previous severity",
+      "Passed", "Failed", "Unavailable", "Count", "Blocking", "Truncated", "Comparison"],
+  ];
+  for (const [label, r] of [["Report", evidence.report], ["Baseline", evidence.baseline]] as const) {
+    if (!r) continue;
+    rows.push([label, r.id, r.createdAt, r.commitSha ?? "", r.threshold, r.status, r.format, "", "", "", "", "", "",
+      r.total, r.blocking, String(r.truncated), evidence.comparison]);
+    for (const level of levels) rows.push(["Severity", r.id, r.createdAt, r.commitSha ?? "", r.threshold, r.status, r.format, level,
+      "", "", "", "", "", r.counts[level]]);
+  }
+  for (const f of evidence.findings) {
+    const r = f.change === "resolved" ? evidence.baseline : evidence.report;
+    rows.push(["Finding", r?.id, r?.createdAt, r?.commitSha ?? "", r?.threshold, r?.status, f.id, f.severity, f.change, f.previous]);
+  }
+  for (const run of evidence.recentWorkspaceRuns) {
+    rows.push(["Run", run.id, run.createdAt, "", run.mode, run.status]);
+    for (const c of run.checks) rows.push(["Check", run.id, run.createdAt, "", run.mode, run.status, c.id, "", "", "",
+      c.passed, c.failed, c.unavailable]);
+  }
+  const escape = (value: string | number | undefined) => {
+    const s = String(value ?? "");
+    return '"' + (/^\s*[=+\-@]/.test(s) ? "'" : "") + s.replaceAll('"', '""') + '"';
+  };
+  return rows.map(row => rows[0].map((_, i) => escape(row[i])).join(",")).join("\r\n") + "\r\n";
+}

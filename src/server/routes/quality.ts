@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { getAuthSecret } from "../config";
 import { projectFilter, projectRuns, runProjectSql } from "../projects";
 import { normalizeExecutionParameters } from "../../lib/product-namespace";
 import { Prisma } from "@prisma/client";
@@ -194,6 +196,8 @@ async function thresholdFor(workspaceId: string): Promise<VulnerabilityThreshold
 
 qualityRoutes.get("/security-reports", requireAuth, async c => {
   const workspaceId = c.get("workspaceId");
+  const pinned = c.req.query("report");
+  if (pinned !== undefined && !/^[\w-]{1,160}$/.test(pinned)) return c.json({ error: "Invalid report." }, 400);
   const [threshold, rows] = await Promise.all([
     thresholdFor(workspaceId),
     prisma.labRecord.findMany({
@@ -201,6 +205,16 @@ qualityRoutes.get("/security-reports", requireAuth, async c => {
       select: { id: true, name: true, status: true, createdAt: true, data: true },
     }),
   ]);
+  // A release can pin evidence older than the latest 20 imports. Never substitute
+  // the newest report when a bookmarked ID is stale or from another workspace.
+  if (pinned && !rows.some(r => r.id === pinned)) {
+    const row = await prisma.labRecord.findFirst({
+      where: { workspaceId, kind: reportKind, id: pinned },
+      select: { id: true, name: true, status: true, createdAt: true, data: true },
+    });
+    if (!row) return c.json({ error: "Report unavailable in this workspace." }, 404);
+    rows.push(row);
+  }
   c.header("Cache-Control", "private, no-store");
   return c.json({ threshold, reports: rows.map(({ data, ...row }) => ({ ...JSON.parse(data), ...row })) });
 });
@@ -210,7 +224,11 @@ qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission(
   const input = await readJsonWithSchema(c, reportInput);
   let summary: SecurityReportSummary;
   try {
-    summary = parseSecurityReport(input.format, input.report);
+    // Fingerprint before assigning display aliases. Raw package and driver names
+    // stay in memory only. Key rotation starts a new comparison series.
+    const key = createHmac("sha256", getAuthSecret()).update("security-reports/v1/" + workspaceId).digest();
+    summary = parseSecurityReport(input.format, input.report, (...parts) =>
+      createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex"));
   } catch {
     throw new HTTPException(400, { message: "Expected a complete npm audit v2 or SARIF 2.1.0 report up to 4 MiB." });
   }
@@ -226,6 +244,19 @@ qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission(
   });
   c.header("Cache-Control", "private, no-store");
   return c.json({ ...data, id: row.id, name: row.name, status, createdAt: row.createdAt }, 201);
+});
+
+// Cloud can manage just these settings without enabling the general quality editor.
+const securityPolicySchema = policySchema.pick({
+  securityMode: true, securityChecks: true, vulnerabilityThreshold: true,
+}).strict().refine(body => Object.keys(body).length > 0, "Select a security setting.");
+
+qualityRoutes.put("/security-policy", requireAuth, requireWorkspacePermission("quality:manage"), async c => {
+  const workspaceId = c.get("workspaceId");
+  const { securityChecks, ...body } = await readJsonWithSchema(c, securityPolicySchema);
+  const patch = { ...body, ...(securityChecks && { securityChecks: JSON.stringify(securityChecks) }) };
+  const policy = await prisma.qualityPolicy.upsert({ where: { workspaceId }, update: patch, create: { workspaceId, ...patch } });
+  return c.json(publicPolicy(policy));
 });
 
 qualityRoutes.put(

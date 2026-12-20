@@ -1897,6 +1897,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/quality/security-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update only the workspace security checks and report threshold
+         * @description Available on Cloud and self-hosted. Requires quality:manage and admin API scope. Omitted fields stay unchanged. Existing reports retain their original threshold.
+         */
+        put: operations["updateSecurityPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-defects/{reportId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        /** List workspace defects linked to retained findings in one report */
+        get: operations["listSecurityDefects"];
+        put?: never;
+        /**
+         * Assign a finding to a workspace member or return its existing defect
+         * @description Requires defects:manage and write API scope. Matching report names, formats and finding fingerprints reuse the same workspace defect. Older findings without fingerprints use the report ID and index. This operation leaves external trackers untouched.
+         */
+        post: operations["createSecurityDefect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-defects/{reportId}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a linked defect's status and assignment
+         * @description Requires defects:manage and write API scope. Send the current defect version and an active workspace member ID. Updates leave the report decision unchanged.
+         */
+        patch: operations["updateSecurityDefect"];
+        trace?: never;
+    };
+    "/api/security-guidance/{reportId}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get local remediation advice and preview the optional AI request
+         * @description Requires a user session. This preview makes no provider request. A null destination means AI guidance is unavailable for the current member or workspace.
+         */
+        get: operations["previewSecurityGuidance"];
+        put?: never;
+        /**
+         * Request AI guidance for the previewed finding
+         * @description Requires a user session, runs:review and explicit consent for this request. Only the format, severity and category from the preview are sent as evidence. Cloud requires the configured app Origin, an eligible workspace, owner opt-in and available budget.
+         */
+        post: operations["requestSecurityGuidance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-guidance/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable or withdraw workspace consent for the Cloud security guidance pilot
+         * @description Cloud only. Requires the configured app Origin and the owner's primary sign-in session with workspace:manage. SSO sessions and API keys cannot change consent.
+         */
+        put: operations["updateHostedSecurityGuidanceConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/navbar/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read active runs and workspace notifications
+         * @description Requires a user session. Security notifications link to up to five failed reports from the last seven days in the active workspace.
+         */
+        get: operations["getNavbarActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quality/security-reports": {
         parameters: {
             query?: never;
@@ -1904,12 +2034,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the current threshold and up to twenty recent workspace report summaries */
+        /**
+         * Read the current threshold and recent workspace report summaries
+         * @description Returns up to 20 reports, newest first. Supply a report ID to append that submission if it falls outside the recent history. Unknown and out-of-workspace IDs return 404.
+         */
         get: operations["listSecurityReports"];
         put?: never;
         /**
          * Evaluate an existing SARIF or npm audit report against the workspace policy
-         * @description Requires runs:execute permission and write API scope. Reports are limited to 4 MiB.
+         * @description Requires runs:execute and write API scope. Submit up to 4 MiB of SARIF 2.1.0 or npm audit v2 JSON. The stored summary includes counts for all findings and up to 100 redacted labels. A failed threshold still returns 201.
          */
         post: operations["submitSecurityReport"];
         delete?: never;
@@ -1944,7 +2077,10 @@ export interface paths {
         };
         /** Get workspace quality gates */
         get: operations["qualityGetPolicy"];
-        /** Replace workspace quality gates */
+        /**
+         * Update workspace quality gates
+         * @description Self-hosted only. Requires quality:manage and admin API scope. Use PUT /api/quality/security-policy for Cloud security settings.
+         */
         put: operations["qualityUpdatePolicy"];
         post?: never;
         delete?: never;
@@ -2325,7 +2461,10 @@ export interface paths {
         /** List releases */
         get: operations["getApiReleases"];
         put?: never;
-        /** Create release */
+        /**
+         * Create release
+         * @description Requires planning:write and write API scope. Configure security requirements and approve the release with separate PATCH requests.
+         */
         post: operations["postApiReleases"];
         delete?: never;
         options?: never;
@@ -2344,11 +2483,14 @@ export interface paths {
         get: operations["getApiReleasesId"];
         put?: never;
         post?: never;
-        /** Delete an editable release */
+        /** Delete an empty draft release with no security gate */
         delete: operations["deleteApiReleasesId"];
         options?: never;
         head?: never;
-        /** Update release or its readiness state */
+        /**
+         * Edit a release, configure its security gate or approve readiness
+         * @description Requires planning:write. Changing or removing the gate, approving a release and editing a locked release require a user session with quality:manage. A project-only move is exempt from the extra permission. Send securityGate separately from other edits. Pass expectedUpdatedAt to guard against a stale release revision. Approval rechecks the pinned evidence and returns 409 if readiness fails or the release changed.
+         */
         patch: operations["patchApiReleasesId"];
         trace?: never;
     };
@@ -6393,6 +6535,70 @@ export interface components {
         Error: {
             error: string;
         };
+        SecurityPolicyUpdate: {
+            /** @enum {string} */
+            securityMode?: "off" | "report" | "enforce";
+            securityChecks?: ("https" | "nosniff" | "csp" | "referrer" | "hsts")[];
+            vulnerabilityThreshold?: components["schemas"]["VulnerabilityThreshold"];
+        };
+        SecurityDefect: {
+            id: string;
+            /** @description Zero-based position in the requested report's findings array */
+            index: number;
+            version: number;
+            /** @enum {string} */
+            status: "open" | "in_progress" | "resolved";
+            assigneeId: string;
+        };
+        /** @enum {string} */
+        SecurityGuidanceProvider: "anthropic" | "openai" | "openrouter" | "deepseek" | "ollama";
+        SecurityGuidancePreview: {
+            version: number;
+            evidence: {
+                /** @enum {string} */
+                format: "sarif" | "npm-audit";
+                /** @enum {string} */
+                severity: "critical" | "high" | "moderate" | "low" | "info";
+                /** @enum {string} */
+                category: "dependency" | "authorization" | "validation" | "privacy" | "rule";
+            };
+            local: string;
+            destination: {
+                provider: components["schemas"]["SecurityGuidanceProvider"];
+                model: string;
+            } | null;
+            pilot: {
+                optedIn: boolean;
+                available: boolean;
+                paused: boolean;
+                owner: boolean;
+            } | null;
+        };
+        NavbarActivity: {
+            running: number;
+            queued: number;
+            runs: {
+                id: string;
+                title: string;
+                href: string;
+                /** Format: date-time */
+                createdAt: string;
+                /** @enum {string} */
+                status: "queued" | "running";
+                total: number;
+                completed: number;
+            }[];
+            notifications?: {
+                id: string;
+                /** @enum {string} */
+                kind: "security" | "failure" | "mention" | "assignment" | "approval";
+                title: string;
+                detail: string;
+                href: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+        };
         /** @enum {string} */
         VulnerabilityThreshold: "report" | "critical" | "high" | "moderate" | "low";
         VulnerabilityReport: {
@@ -6408,13 +6614,21 @@ export interface components {
             threshold: components["schemas"]["VulnerabilityThreshold"];
             blocking: number;
             total: number;
+            /** @description Optional workspace-specific key for matching the set of reporting tools across submissions. */
+            coverageKey?: string;
             counts: {
-                [key: string]: number;
+                critical: number;
+                high: number;
+                moderate: number;
+                low: number;
+                info: number;
             };
             findings: {
                 id: string;
                 /** @enum {string} */
                 severity: "critical" | "high" | "moderate" | "low" | "info";
+                /** @description Optional workspace-specific key for a tool and rule or an npm package. */
+                fingerprint?: string;
             }[];
             truncated: boolean;
         };
@@ -7683,13 +7897,98 @@ export interface components {
             expectedVersion: number;
         };
         ReleaseInput: {
+            projectId?: string | null;
+            name: string;
+            description?: string | null;
+            /** Format: date-time */
+            targetDate?: string | null;
+            /** @enum {string} */
+            status?: "draft" | "active" | "archived";
+        };
+        ReleasePatch: {
+            /** Format: date-time */
+            expectedUpdatedAt?: string;
+            projectId?: string | null;
             name?: string;
             description?: string | null;
             /** Format: date-time */
             targetDate?: string | null;
             /** @enum {string} */
             status?: "draft" | "active" | "released" | "archived";
+        } | {
+            /** Format: date-time */
+            expectedUpdatedAt?: string;
+            /** @description Set null to disable the gate. Supply a commit with a null reportId to require evidence before approval. Any pinned report must match the exact normalized commit and workspace. */
+            securityGate: {
+                commitSha: string;
+                reportId: string | null;
+            } | null;
         };
+        ReleaseRecord: {
+            id: string;
+            workspaceId: string;
+            userId: string;
+            projectId: string | null;
+            name: string;
+            description: string | null;
+            /** Format: date-time */
+            targetDate: string | null;
+            /** @enum {string} */
+            status: "draft" | "active" | "released" | "archived";
+            securityCommitSha: string | null;
+            securityReportId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ReleaseSummary: components["schemas"]["ReleaseRecord"] & {
+            _count: {
+                testPlans: number;
+                requirements: number;
+            };
+        };
+        ReleaseDetail: components["schemas"]["ReleaseRecord"] & {
+            plans: {
+                [key: string]: unknown;
+            }[];
+            requirements: {
+                [key: string]: unknown;
+            }[];
+            readiness: {
+                total: number;
+                passed: number;
+                failed: number;
+                blocked: number;
+                skipped: number;
+                retest: number;
+                untested: number;
+                pending: number;
+                stale: number;
+                requirements: number;
+                uncoveredRequirements: number;
+                /** @description Requires at least one selected case, current passes for every case in non-archived plans, passing coverage for every active requirement and a passing security gate when enabled. */
+                ready: boolean;
+            };
+            securityGate: components["schemas"]["ReleaseSecurityGate"];
+        };
+        /** @description Null when disabled. Only a passed gate satisfies the security requirement. The pinned report keeps its threshold at import time. */
+        ReleaseSecurityGate: {
+            commitSha: string;
+            reportId: string | null;
+            /** @enum {string} */
+            status: "missing" | "invalid" | "mismatch" | "reported" | "passed" | "failed";
+            report: {
+                name: string;
+                /** Format: date-time */
+                createdAt: string;
+                /** @enum {string} */
+                format: "sarif" | "npm-audit";
+                threshold: components["schemas"]["VulnerabilityThreshold"];
+                blocking: number;
+                total: number;
+            } | null;
+        } | null;
         TestPlanInput: {
             name?: string;
             description?: string | null;
@@ -13559,9 +13858,355 @@ export interface operations {
             };
         };
     };
-    listSecurityReports: {
+    updateSecurityPolicy: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated workspace policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityPolicy"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listSecurityDefects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per linked finding index in this report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        defects: components["schemas"]["SecurityDefect"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSecurityDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Zero-based position in the retained findings array */
+                    index: number;
+                    assigneeId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Existing defect with its assignment unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDefect"];
+                };
+            };
+            /** @description Assigned workspace defect */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDefect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateSecurityDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    /** @enum {string} */
+                    status: "open" | "in_progress" | "resolved";
+                    assigneeId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated defect and new version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDefect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another editor changed the defect. Refresh before retrying. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewSecurityGuidance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Local guidance, permitted evidence and current provider destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityGuidancePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestSecurityGuidance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    workspaceId: string;
+                    version: number;
+                    /** @constant */
+                    consent: true;
+                    provider: components["schemas"]["SecurityGuidanceProvider"];
+                    model: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Suggested review and verification steps selected from approved text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reason: string;
+                        action: string;
+                        verification: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Workspace */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cloud request rate or monthly usage limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Could not obtain valid guidance */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description AI connection unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateHostedSecurityGuidanceConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    workspaceId: string;
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Workspace preference saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        ok: true;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Hosted consent is unavailable on self-hosted deployments */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Workspace changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getNavbarActivity: {
+        parameters: {
+            query?: {
+                /** @description Set to 1 to omit notifications */
+                runsOnly?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active runs and optional notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavbarActivity"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listSecurityReports: {
+        parameters: {
+            query?: {
+                report?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13580,6 +14225,10 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     submitSecurityReport: {
@@ -14465,7 +15114,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseSummary"][];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -14505,7 +15154,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseRecord"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -14543,7 +15192,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseDetail"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -14611,7 +15260,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReleaseInput"];
+                "application/json": components["schemas"]["ReleasePatch"];
             };
         };
         responses: {
@@ -14621,7 +15270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseDetail"];
                 };
             };
             400: components["responses"]["BadRequest"];

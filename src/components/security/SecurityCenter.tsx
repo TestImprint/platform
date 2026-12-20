@@ -1,0 +1,166 @@
+import { useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import type { QualityPolicy } from "@/lib/api";
+import { fetchJson } from "@/lib/fetch-json";
+import { compareReports, sameSeries, type ReportList, type ImportedReport, type RunEvidence } from "@/lib/security-center";
+import { ReportImport, ThresholdEditor } from "../quality-lab/VulnerabilityReports";
+import { SecurityPolicy, SecurityHistory } from "../SecurityPolicy";
+import Findings from "./Findings";
+import Evidence from "./Evidence";
+import "./security.css";
+
+const tabs = ["Findings", "Run checks", "Policy", "Evidence"] as const;
+type Tab = typeof tabs[number] | "Import";
+const time = (s: string) => new Date(s).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const shortLabel = (r: ImportedReport) => (r.commitSha?.slice(0, 8) || r.id.slice(-6)) + " · " + time(r.createdAt);
+
+function PolicyEditor({ workspaceId, canManage, reports }: { workspaceId: string; canManage: boolean; reports: ReportList }) {
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<QualityPolicy>();
+  const query = useQuery({
+    queryKey: ["quality", "security-settings", workspaceId],
+    queryFn: ({ signal }) => fetchJson<QualityPolicy>("/api/quality/policy", { signal, headers: { "X-Workspace": workspaceId } }),
+  });
+  const save = useMutation({
+    mutationFn: ({ securityMode, securityChecks }: QualityPolicy) => fetchJson<QualityPolicy>("/api/quality/security-policy", {
+      method: "PUT", headers: { "Content-Type": "application/json", "X-Workspace": workspaceId },
+      body: JSON.stringify({ securityMode, ...(securityChecks.length && { securityChecks }) }),
+    }),
+    onSuccess: async policy => {
+      client.setQueryData(["quality", "security-settings", workspaceId], policy);
+      setDraft(undefined);
+      await client.invalidateQueries({ queryKey: ["quality", "overview"] });
+    },
+  });
+  const policy = draft ?? query.data;
+  return <div className="grid gap-4">
+    <div>
+      {query.error && <p role="alert">Could not load the security policy. <button className="sc-link" onClick={() => void query.refetch()}>Retry</button></p>}
+      {policy && <SecurityPolicy policy={policy} canManage={canManage && !save.isPending}
+        onChange={next => { setDraft(next); save.reset(); }} />}
+      {canManage && policy && <div className="sc-actions mt-3">
+        <button className="sc-button sc-primary" disabled={!draft || save.isPending || (policy.securityMode !== "off" && !policy.securityChecks.length)}
+          onClick={() => save.mutate(policy)}>{save.isPending ? "Saving…" : "Save run checks"}</button>
+        {save.isSuccess && <span role="status">Saved for future runs.</span>}
+        {save.error && <span role="alert">{save.error.message}</span>}
+      </div>}
+    </div>
+    <section className="sc-panel">
+      <ThresholdEditor workspaceId={workspaceId} canManage={canManage} threshold={reports.threshold} />
+    </section>
+  </div>;
+}
+
+export default function SecurityCenter({ reportId, linkedIndex }: { reportId?: string; linkedIndex?: number }) {
+  const { user } = useAuth();
+  const workspace = user?.activeWorkspace;
+  if (!workspace) return null;
+  return <WorkspaceSecurity key={workspace.id + ":" + (reportId ?? "") + ":" + linkedIndex} linkedIndex={linkedIndex} reportId={reportId} workspaceId={workspace.id}
+    canImport={can(workspace, "runs:execute")} canManage={can(workspace, "quality:manage")} />;
+}
+
+function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linkedIndex }: {
+  linkedIndex?: number;
+  workspaceId: string; reportId?: string; canImport: boolean; canManage: boolean;
+}) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<Tab>("Findings");
+  const [baselineId, setBaseline] = useState<string>();
+  const reports = useQuery({
+    queryKey: ["quality", "security-reports", workspaceId, reportId ?? "recent"],
+    queryFn: ({ signal }) => fetchJson<ReportList>("/api/quality/security-reports" +
+      (reportId ? "?report=" + encodeURIComponent(reportId) : ""), { signal, cache: "no-store", headers: { "X-Workspace": workspaceId } }),
+    refetchInterval: 30_000, retry: false,
+  });
+  const runs = useQuery({
+    queryKey: ["quality", "security-runs", workspaceId],
+    queryFn: ({ signal }) => fetchJson<{ runs: RunEvidence[] }>("/api/quality/security-runs", {
+      signal, cache: "no-store", headers: { "X-Workspace": workspaceId },
+    }),
+    refetchInterval: 30_000, retry: false,
+  });
+  const history = reports.data?.reports ?? [];
+  const current = reportId ? history.find(r => r.id === reportId) : history[0];
+  const series = current ? history.filter(r => sameSeries(current, r)) : [];
+  const older = current ? series.slice(series.indexOf(current) + 1) : [];
+  const base = older.find(r => r.id === baselineId) ?? older[0];
+  const comparison = current && compareReports(current, base);
+  const select = (id?: string) => navigate({ to: "/dashboard/security", search: id ? { report: id } : {} });
+  const importButton = canImport && <button className="sc-button sc-primary" onClick={() => setTab("Import")}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
+    Import report
+  </button>;
+
+  return <div className="sc-root">
+    <header className="sc-header">
+      <div><h1>Security</h1><p>Review workspace reports and checks from browser and API runs.</p></div>
+      <div className="sc-actions">
+        <Link to="/dashboard/releases" className="sc-button">Releases <span aria-hidden="true">→</span></Link>
+        {tab !== "Import" && importButton}
+      </div>
+    </header>
+    <nav className="sc-tabs" aria-label="Security views">
+      {tabs.map(t => <button key={t} aria-current={t === tab ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}
+    </nav>
+    {reports.error && <div className="sc-panel sc-pad" role="alert">{reports.error.message}
+      <button className="sc-link ml-3" onClick={() => void reports.refetch()}>Retry</button>
+      {reportId && <button className="sc-link ml-3" onClick={() => void select()}>Recent reports</button>}</div>}
+    {reports.isPending && <p role="status">Loading security reports…</p>}
+    {tab === "Import" && canImport && <div className="sc-import">
+      <section className="sc-panel"><ReportImport workspaceId={workspaceId} refresh={async saved => {
+        await Promise.all([client.invalidateQueries({ queryKey: ["quality", "security-reports"] }),
+          client.invalidateQueries({ queryKey: ["navbar"] })]);
+        setTab("Findings");
+        await select(saved.id);
+      }} /></section>
+      <aside className="sc-pad">
+        <h2>Connect your CI reports</h2>
+        <p>Use the same report name for each build of one project. Include the full commit SHA to use the report in a release.</p>
+        <p>TestImprint keeps severity counts and redacted identifiers. The original report is discarded.</p>
+        <a className="sc-link" href="/testimprint-security-report.mjs" download>Download CI helper ↓</a>
+        <Link className="sc-link" to="/docs/$slug" params={{ slug: "quality-lab" }}>Read the integration guide →</Link>
+        <button className="sc-button" onClick={() => setTab("Findings")}>Cancel import</button>
+      </aside>
+    </div>}
+    {tab === "Findings" && reports.data && !reports.error && (current && comparison ? <>
+      <div className="sc-selectors">
+        <label>Report
+          <select value={current.id} onChange={e => void select(e.target.value)}>
+            {history.map(r => <option key={r.id} value={r.id}>{r.name} · {r.format === "sarif" ? "SARIF" : "npm audit"} · {shortLabel(r)}</option>)}
+          </select>
+        </label>
+        <label>Compare with
+          <select disabled={!base} value={base?.id ?? ""} onChange={e => setBaseline(e.target.value)}>
+            {!base && <option value="">No earlier report</option>}
+            {older.map(r => <option key={r.id} value={r.id}>{shortLabel(r)}</option>)}
+          </select>
+        </label>
+      </div>
+      <Findings key={current.id + ":" + base?.id} workspaceId={workspaceId} report={current}
+        history={series.filter(r => r.coverageKey === current.coverageKey && current.coverageKey)}
+        comparison={comparison} linkedIndex={linkedIndex} select={id => void select(id)} />
+    </> : <section className="sc-panel sc-empty">
+      <div><span className="sc-kicker">Workspace reports</span><h2>Bring in your first report</h2>
+        <p>{canImport ? "Import SARIF or npm audit results from CI. Compare the next build to see what changed." :
+          "A workspace member with permission to execute runs can import a SARIF or npm audit report."}</p>
+        <div className="sc-actions">{importButton}<button className="sc-button" onClick={() => setTab("Run checks")}>View run checks</button></div>
+      </div>
+      <div className="sc-empty-note"><h3>Already running tests?</h3><p>Check HTTPS and response headers during regular test runs without sending extra requests.</p>
+        <button className="sc-link" onClick={() => setTab("Policy")}>View security policy →</button></div>
+    </section>)}
+    {tab === "Run checks" && <div>
+      <div className="sc-header"><div><h2>Automatic response checks</h2>
+        <p>The last 10 assessed runs in this workspace. A missing observation cannot pass.</p></div>
+        <button className="sc-button" onClick={() => setTab("Policy")}>Review policy</button></div>
+      <SecurityHistory workspaceId={workspaceId} timeAgo={time} />
+    </div>}
+    {tab === "Policy" && reports.data && <PolicyEditor workspaceId={workspaceId} reports={reports.data} canManage={canManage} />}
+    {tab === "Evidence" && (runs.error || reports.error ? <p role="alert">Evidence could not be refreshed.
+      <button className="sc-link ml-2" onClick={() => { void runs.refetch(); void reports.refetch(); }}>Retry</button></p>
+      : runs.data && reports.data && <Evidence workspaceId={workspaceId} current={current} base={base} runs={runs.data.runs} />)}
+  </div>;
+}

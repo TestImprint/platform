@@ -6,6 +6,8 @@ Plan manual tests, run browser and API checks, and see which failures still bloc
 
 [![TestImprint dashboard showing sample runs and release activity in light mode](https://testimprint.com/assets/tour-v1/dashboard-light-desktop.webp)](https://testimprint.com/features)
 
+Use the [Security dashboard](docs/quality-lab.md#security-dashboard) to compare reports, assign defects and review passive checks. You can also [require a passing report for a release](docs/releases.md#require-security-evidence).
+
 ## Choose where it runs
 
 | | Self-hosted | TestImprint Cloud |

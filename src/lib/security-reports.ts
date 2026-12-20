@@ -3,13 +3,16 @@
 export type SecurityReportFormat = "npm-audit" | "sarif";
 const severities = ["critical", "high", "moderate", "low", "info"] as const;
 type Severity = typeof severities[number];
-type Finding = { id: string; severity: Severity };
+type Finding = { id: string; severity: Severity; fingerprint?: string };
+type Fingerprint = (...parts: string[]) => string;
 export type SecurityReportSummary = {
   format: SecurityReportFormat;
   total: number;
   counts: Record<Severity, number>;
   findings: Finding[];
   truncated: boolean;
+  // Opaque, workspace-specific identity of the producing tool set.
+  coverageKey?: string;
 };
 
 type Row = Record<string, unknown>;
@@ -63,7 +66,7 @@ function label(format: SecurityReportFormat, raw: string, ordinal: number) {
   return "Rule " + ordinal;
 }
 
-function npmFindings(report: Row): Finding[] {
+function npmFindings(report: Row, identify?: Fingerprint): Finding[] {
   if (report.auditReportVersion !== 2 || report.error !== undefined) invalid("Provide a complete npm audit v2 JSON report.");
   const totals = object(object(report.metadata).vulnerabilities);
   const entries = Object.entries(object(report.vulnerabilities));
@@ -74,7 +77,7 @@ function npmFindings(report: Row): Finding[] {
     if (identifier(name) !== item.name || !severities.some(level => level === item.severity)) invalid();
     const severity = item.severity as Severity;
     counts[severity]++;
-    return { id: label("npm-audit", name, index + 1), severity };
+    return { id: label("npm-audit", name, index + 1), severity, ...(identify && { fingerprint: identify("npm-audit", name) }) };
   });
   if (severities.some(level => totals[level] !== counts[level])) invalid("npm audit severity totals do not match the package list.");
   return findings;
@@ -137,11 +140,10 @@ function sarifSeverity(result: Row, rule?: Row): Severity | null {
   return level === "error" ? "high" : level === "warning" ? "moderate" : "low";
 }
 
-function sarifFindings(report: Row): Finding[] {
+function sarifFindings(report: Row, tools: Map<string, number>, identify?: Fingerprint): Finding[] {
   const runs = array(report.runs, 100);
   if (report.version !== "2.1.0" || !runs.length || report.error !== undefined) invalid("Provide a complete SARIF 2.1.0 report.");
   const findings = new Map<string, Finding>();
-  const tools = new Map<string, number>();
   let entries = 0;
   for (const raw of runs) {
     const run = object(raw);
@@ -165,18 +167,26 @@ function sarifFindings(report: Row): Finding[] {
       if (!severity) continue;
       const key = toolId + ":" + id;
       const existing = findings.get(key);
-      if (!existing) findings.set(key, { id: label("sarif", id, findings.size + 1), severity });
+      if (!existing) findings.set(key, {
+        id: label("sarif", id, findings.size + 1), severity,
+        ...(identify && { fingerprint: identify("sarif", tool, id) }),
+      });
       else if (severities.indexOf(severity) < severities.indexOf(existing.severity)) existing.severity = severity;
     }
   }
   return [...findings.values()];
 }
 
-export function parseSecurityReport(format: SecurityReportFormat, raw: unknown): SecurityReportSummary {
+export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, identify?: Fingerprint): SecurityReportSummary {
   const report = reportObject(raw);
-  const rows = format === "npm-audit" ? npmFindings(report) : format === "sarif" ? sarifFindings(report) : invalid();
+  const tools = new Map<string, number>();
+  const rows = format === "npm-audit" ? npmFindings(report, identify)
+    : format === "sarif" ? sarifFindings(report, tools, identify) : invalid();
   const counts = emptyCounts();
   for (const { severity } of rows) counts[severity]++;
   rows.sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
-  return { format, total: rows.length, counts, findings: rows.slice(0, displayLimit), truncated: rows.length > displayLimit };
+  return {
+    format, total: rows.length, counts, findings: rows.slice(0, displayLimit), truncated: rows.length > displayLimit,
+    ...(identify && { coverageKey: identify("coverage-v1", format, ...[...tools.keys()].sort()) }),
+  };
 }

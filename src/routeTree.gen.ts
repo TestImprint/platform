@@ -28,6 +28,7 @@ import { Route as DashboardProjectsRouteImport } from './routes/dashboard/projec
 import { Route as DashboardQualityRouteImport } from './routes/dashboard/quality'
 import { Route as DashboardRequirementsRouteImport } from './routes/dashboard/requirements'
 import { Route as DashboardSchedulesRouteImport } from './routes/dashboard/schedules'
+import { Route as DashboardSecurityRouteImport } from './routes/dashboard/security'
 import { Route as DashboardSettingsRouteImport } from './routes/dashboard/settings'
 import { Route as DashboardStudioRouteImport } from './routes/dashboard/studio'
 import { Route as DashboardTestDataRouteImport } from './routes/dashboard/test-data'
@@ -142,6 +143,11 @@ const DashboardRequirementsRoute = DashboardRequirementsRouteImport.update({
 const DashboardSchedulesRoute = DashboardSchedulesRouteImport.update({
   id: '/schedules',
   path: '/schedules',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardSecurityRoute = DashboardSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
   getParentRoute: () => DashboardRoute,
 } as any)
 const DashboardSettingsRoute = DashboardSettingsRouteImport.update({
@@ -265,6 +271,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/quality': typeof DashboardQualityRoute
   '/dashboard/requirements': typeof DashboardRequirementsRoute
   '/dashboard/schedules': typeof DashboardSchedulesRoute
+  '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/studio': typeof DashboardStudioRoute
   '/dashboard/test-data': typeof DashboardTestDataRoute
@@ -304,6 +311,7 @@ export interface FileRoutesByTo {
   '/dashboard/quality': typeof DashboardQualityRoute
   '/dashboard/requirements': typeof DashboardRequirementsRoute
   '/dashboard/schedules': typeof DashboardSchedulesRoute
+  '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/studio': typeof DashboardStudioRoute
   '/dashboard/test-data': typeof DashboardTestDataRoute
@@ -346,6 +354,7 @@ export interface FileRoutesById {
   '/dashboard/quality': typeof DashboardQualityRoute
   '/dashboard/requirements': typeof DashboardRequirementsRoute
   '/dashboard/schedules': typeof DashboardSchedulesRoute
+  '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/studio': typeof DashboardStudioRoute
   '/dashboard/test-data': typeof DashboardTestDataRoute
@@ -389,6 +398,7 @@ export interface FileRouteTypes {
     | '/dashboard/quality'
     | '/dashboard/requirements'
     | '/dashboard/schedules'
+    | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/studio'
     | '/dashboard/test-data'
@@ -428,6 +438,7 @@ export interface FileRouteTypes {
     | '/dashboard/quality'
     | '/dashboard/requirements'
     | '/dashboard/schedules'
+    | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/studio'
     | '/dashboard/test-data'
@@ -469,6 +480,7 @@ export interface FileRouteTypes {
     | '/dashboard/quality'
     | '/dashboard/requirements'
     | '/dashboard/schedules'
+    | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/studio'
     | '/dashboard/test-data'
@@ -640,6 +652,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardSchedulesRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/security': {
+      id: '/dashboard/security'
+      path: '/security'
+      fullPath: '/dashboard/security'
+      preLoaderRoute: typeof DashboardSecurityRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/dashboard/settings': {
       id: '/dashboard/settings'
       path: '/settings'
@@ -794,6 +813,7 @@ interface DashboardRouteChildren {
   DashboardQualityRoute: typeof DashboardQualityRoute
   DashboardRequirementsRoute: typeof DashboardRequirementsRoute
   DashboardSchedulesRoute: typeof DashboardSchedulesRoute
+  DashboardSecurityRoute: typeof DashboardSecurityRoute
   DashboardSettingsRoute: typeof DashboardSettingsRoute
   DashboardStudioRoute: typeof DashboardStudioRoute
   DashboardTestDataRoute: typeof DashboardTestDataRoute
@@ -824,6 +844,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardQualityRoute: DashboardQualityRoute,
   DashboardRequirementsRoute: DashboardRequirementsRoute,
   DashboardSchedulesRoute: DashboardSchedulesRoute,
+  DashboardSecurityRoute: DashboardSecurityRoute,
   DashboardSettingsRoute: DashboardSettingsRoute,
   DashboardStudioRoute: DashboardStudioRoute,
   DashboardTestDataRoute: DashboardTestDataRoute,
