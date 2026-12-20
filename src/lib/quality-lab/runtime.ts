@@ -96,22 +96,22 @@ async function runCommand(command: string[], cwd: string, report: string, signal
   });
 }
 async function readReport(filename: string) { const info = await stat(filename); if (!info.isFile() || info.size > 5 * 1024 * 1024) throw new Error("The external engine report is missing or oversized."); return JSON.parse(await readFile(filename, "utf8")); }
-function requireActiveZapReportOrigin(raw: unknown, origin: string) {
+function requireZapReportOrigin(raw: unknown, origin: string) {
   const report = object(raw), sites = report.site;
   if (!["ZAP", "OWASP ZAP"].includes(String(report["@programName"])) ||
       typeof report["@version"] !== "string" || !report["@version"].trim() || report["@version"].length > 100 ||
       typeof report["@generated"] !== "string" || !report["@generated"].trim() || report["@generated"].length > 200) {
-    throw new Error("Active ZAP report is missing traditional ZAP metadata.");
+    throw new Error("ZAP report is missing traditional ZAP metadata.");
   }
-  if (!Array.isArray(sites) || !sites.length || sites.length > 100) throw new Error("Active ZAP report has no bounded measured sites.");
+  if (!Array.isArray(sites) || !sites.length || sites.length > 100) throw new Error("ZAP report has no bounded measured sites.");
   for (const rawSite of sites) {
     const name = object(rawSite)["@name"];
-    if (typeof name !== "string" || name.length > 4096) throw new Error("Active ZAP report is missing a site origin.");
+    if (typeof name !== "string" || name.length > 4096) throw new Error("ZAP report is missing a site origin.");
     let site: URL;
-    try { site = new URL(name); } catch { throw new Error("Active ZAP report has an invalid site origin."); }
+    try { site = new URL(name); } catch { throw new Error("ZAP report has an invalid site origin."); }
     if (!["http:", "https:"].includes(site.protocol) || site.username || site.password ||
         site.pathname !== "/" || site.search || site.hash || site.origin !== origin) {
-      throw new Error("Active ZAP report contains a site outside the approved target origin.");
+      throw new Error("ZAP report contains a site outside the approved target origin.");
     }
   }
 }
@@ -120,7 +120,7 @@ export async function executeZap(raw: unknown, signal?: AbortSignal) { const inp
   // This preflight validates the target. ZAP follows links itself; constrain its container/network separately.
   const configured = baselineZapCommand();
   if (!zapAllowedOrigins(String(object(raw)._workspaceId || "")).includes(url.origin)) throw new Error("An administrator must explicitly allow this exact ZAP target origin."); await testingServiceRequest({ url: url.toString(), signal, timeoutMs: 3000, maxBytes: 1024 * 1024 });
-  const directory = await mkdtemp(join(tmpdir(), "testimprint-zap-")); try { const report = join(directory, "zap.json"), command = configured.map(value => value.replaceAll("{target}", url.toString())); const code = await runCommand(command, directory, report, signal); if (![0, 1, 2].includes(code)) throw new Error(`ZAP did not complete scanning (exit ${code}).`); const result = parseZapReport(await readReport(report), input.maximumRisk); return { ...result, exitCode: code, invocationId: randomUUID() }; } finally { await rm(directory, { recursive: true, force: true }); } }
+  const directory = await mkdtemp(join(tmpdir(), "testimprint-zap-")); try { const report = join(directory, "zap.json"), command = configured.map(value => value.replaceAll("{target}", url.toString())); const code = await runCommand(command, directory, report, signal); if (![0, 1, 2].includes(code)) throw new Error(`ZAP did not complete scanning (exit ${code}).`); const rawReport = await readReport(report); requireZapReportOrigin(rawReport, url.origin); const result = parseZapReport(rawReport, input.maximumRisk); return { ...result, exitCode: code, invocationId: randomUUID() }; } finally { await rm(directory, { recursive: true, force: true }); } }
 
 /** Active scanning is an operator-installed, isolated ZAP full-scan command. The target preflight does not contain the scanner's own egress. */
 export async function executeZapActive(raw: unknown, signal?: AbortSignal) {
@@ -148,7 +148,7 @@ export async function executeZapActive(raw: unknown, signal?: AbortSignal) {
     const code = await runCommand(command, directory, report, signal);
     if (![0, 1, 2].includes(code)) throw new Error(`Active ZAP scan did not complete (exit ${code}).`);
     const rawReport = await readReport(report);
-    requireActiveZapReportOrigin(rawReport, url.origin);
+    requireZapReportOrigin(rawReport, url.origin);
     const result = parseZapReport(rawReport, input.maximumRisk);
     signal?.throwIfAborted();
     const coverageUnverified = result.alerts.length === 0;
