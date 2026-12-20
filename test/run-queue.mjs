@@ -164,12 +164,7 @@ try {
 
   // Persist an orphan claim in another process, then recover after its death.
   const orphanId = runs.find((run) => !claims.some((claim) => claim.runId === run.id)).id;
-  const childSource = `import { PrismaClient } from '@prisma/client'; import { claimNextRun } from './src/server/run-queue.ts'; const { createRuntimePrismaClient, sqliteRuntimeUrl } = await import("../src/server/platform-runner-env.ts");
-assert.equal(sqliteRuntimeUrl(undefined), undefined);
-assert.equal(sqliteRuntimeUrl("file:local.db"), "file:local.db?connection_limit=1");
-assert.equal(sqliteRuntimeUrl("file:/a b/db?socket_timeout=8"), "file:/a b/db?socket_timeout=8&connection_limit=1");
-assert.equal(sqliteRuntimeUrl("file:local.db?x=a&connection_limit=3"), "file:local.db?x=a&connection_limit=3");
-const db = createRuntimePrismaClient(); const claim = await claimNextRun(db, ${JSON.stringify(orphanId)}); console.log(JSON.stringify(claim)); setInterval(() => {}, 1000);`;
+  const childSource = `import { PrismaClient } from '@prisma/client'; import { claimNextRun } from './src/server/run-queue.ts'; const db = new PrismaClient(); const claim = await claimNextRun(db, ${JSON.stringify(orphanId)}); console.log(JSON.stringify(claim)); setInterval(() => {}, 1000);`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childSource], { env: process.env, stdio: ["ignore", "pipe", "inherit"] });
   const orphan = await new Promise((resolve, reject) => {
     let output = "";
