@@ -6933,14 +6933,14 @@ export interface components {
             };
         };
         RunListItem: {
-            id?: string;
+            id: string;
             importedReportId?: string | null;
             externalTestId?: string | null;
             /** @description Redacted external report metadata encoded as JSON */
             importMetadata?: string;
             suiteBatchId?: string | null;
             /** @enum {string} */
-            status?: "pending" | "running" | "passed" | "failed" | "error" | "skipped";
+            status: "pending" | "running" | "passed" | "failed" | "error" | "skipped";
             targetUrl?: string;
             environment?: string;
             browser?: string;
@@ -6979,7 +6979,7 @@ export interface components {
             browserCloudResult?: components["schemas"]["BrowserCloudResult"] | null;
         };
         RunDetail: components["schemas"]["RunListItem"] & {
-            qualityVerdict?: components["schemas"]["QualityVerdict"];
+            qualityVerdict: components["schemas"]["QualityVerdict"];
             stepResults?: components["schemas"]["StepResult"][];
             healSuggestions?: components["schemas"]["HealSuggestion"][];
             analysis?: components["schemas"]["RunAnalysis"] | null;

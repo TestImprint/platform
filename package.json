@@ -1,6 +1,6 @@
 {
   "name": "testimprint",
-  "version": "0.2.1",
+  "version": "1.0.0-rc.1",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -55,6 +55,7 @@
     "test:sso": "node --import tsx test/sso.mjs",
     "test:dev-watch": "node test/dev-watch.mjs",
     "test:qualification": "node test/qualification-evidence.mjs",
+    "test:release-contract": "node test/release-contract.mjs",
     "test:clean": "node test/clean.mjs",
     "test:quality": "node --import tsx test/quality-platform.mjs && npm run test:security-policy",
     "test:security-policy": "node --import tsx test/security-policy.mjs && node --import tsx test/security-reports.mjs && node test/security-report-cli.mjs",
@@ -67,7 +68,7 @@
     "test:container-version": "node test/container-version.mjs",
     "test:runtime": "node test/runtime-smoke.mjs",
     "test:ui": "node --import tsx test/workflow-ui.mjs",
-    "check": "npm run build --workspaces --if-present && npm run typecheck && npm run lint && npm run test:clean && npm run test:qualification && npm test && npm run build",
+    "check": "npm run build --workspaces --if-present && npm run typecheck && npm run lint && npm run test:clean && npm run test:qualification && npm run test:release-contract && npm test && npm run build",
     "test:runner": "node test/runner-parity.mjs",
     "test:api": "node test/flow-patch.mjs",
     "test:schedule": "node test/suite-schedule.mjs",

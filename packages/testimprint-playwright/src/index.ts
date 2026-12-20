@@ -1,3 +1,4 @@
+import { validReceipt } from "../../verification.js";
 import { randomUUID } from "node:crypto";
 import type { Reporter, TestCase, TestResult, FullConfig, FullResult } from "@playwright/test/reporter";
 import { ReportError, Results } from "./report.js";
@@ -36,7 +37,7 @@ function endpoint(raw: string): URL {
 
 // Reuse the serialized body and ID after an ambiguous connection failure.
 // Never follow redirects or echo server error bodies into the job log.
-async function upload(url: URL, key: string, body: string, count: number) {
+async function upload(url: URL, key: string, body: string, count: number, reportId: string) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let response: Response;
     try {
@@ -57,7 +58,7 @@ async function upload(url: URL, key: string, body: string, count: number) {
       throw new ReportError("Upload failed (HTTP " + response.status + ")." + hint);
     }
     const receipt = await response.json().catch(() => null) as { imported?: number; duplicate?: boolean } | null;
-    if (receipt?.imported !== count) throw new ReportError("Import count was not confirmed. Check the report in TestImprint.");
+    if (!receipt || !validReceipt(receipt, reportId, count, false)) throw new ReportError("Import count was not confirmed. Check the report in TestImprint.");
     return receipt.duplicate ? "Already imported" : "Uploaded";
   }
 }
@@ -120,7 +121,7 @@ export default class TestImprintReporter implements Reporter {
       const key = (this.options.apiKey ?? process.env.TESTIMPRINT_API_KEY)?.trim();
       if (!key) throw new ReportError("Set TESTIMPRINT_API_KEY to upload results or use debug mode.");
       const url = endpoint(this.options.apiUrl ?? process.env.TESTIMPRINT_API_URL ?? "http://localhost:3001");
-      const action = await upload(url, key, body, results.length);
+      const action = await upload(url, key, body, results.length, this.reportId);
       console.log("[testimprint] " + action + " " + results.length + " test(s).");
     } catch (error) {
       const message = error instanceof ReportError ? error.message : "Report could not be sent.";
