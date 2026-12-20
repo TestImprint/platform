@@ -34,6 +34,12 @@ The same `requireAuth` middleware handles both auth modes - endpoints don't need
 
 Connector agents authenticate with a separate opaque token (`qvloc_conn_...`) issued in exchange for a short-lived enrollment token. They have a narrow scope: the `requireConnector` middleware only authorizes the `/api/connectors/...` endpoints. Connector tokens cannot access flows, runs, or any other workspace resource.
 
+## Browser content policy
+
+Production HTML responses send an enforced Content Security Policy. Application scripts must load from the app origin; inline scripts and scripts from external hosts are blocked. The API playground serves its pinned Swagger UI files from the app origin. Captured DOM previews use a separate opaque sandbox and a stricter policy that forbids scripts and network requests.
+
+The policy permits inline styles for the application UI and Google Fonts stylesheets and font files. It permits the app's own WebSocket origin for browser recording. A browser extension, proxy, or custom page that injects scripts or loads resources from other origins may need its own integration review. The policy limits the impact of an injection; it does not replace escaping, permissions, or testing the deployed app.
+
 ## Webhook signatures
 
 Generic webhook integrations include `X-TestImprint-Signature: sha256=<hex>` on every delivery. The signature is HMAC-SHA256 over the **raw request body** using the integration's secret.
