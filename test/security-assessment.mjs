@@ -59,7 +59,7 @@ await withHostedAuth("production", async ({ prisma }) => {
   await submit({ ...har, status: "passed" }, 400);
   await submit({ ...har, threshold: "report" }, 400);
   for (const patch of [
-    { profile: "web" }, { profile: "unknown" }, { scopeKey: "abc" }, { scopeVersion: 4 }, { status: "passed" },
+    { profile: "web" }, { profile: "unknown" }, { scopeKey: "abc" }, { scopeVersion: 5 }, { status: "passed" },
     { headers: { cookie: "secret-cookie" } }, { checks: checks.slice(1) },
     { checks: [checks[0], checks[0], checks[2]] }, { checks: [{ ...checks[0], severity: "low" }, ...checks.slice(1)] },
     { checks: [{ ...checks[0], passed: 1, unavailable: 1 }, ...checks.slice(1)] },
@@ -79,11 +79,11 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert.deepEqual(first.assessment, { profile: "api", documents: 0, apiResponses: 2, checkedRules: 3, passedRules: 2 });
   assert.notEqual(first.coverageKey, report.scopeKey);
   assert.match(first.coverageKey, /^[a-f0-9]{64}$/);
-  assert.equal(first.harScopeVersion, 3);
+  assert.equal(first.harScopeVersion, 4);
   const unscoped = await submit({ ...har, report: { ...report, scopeKey: null } });
   assert.equal(unscoped.coverageKey, undefined);
   assert.equal(unscoped.total, first.total);
-  for (const scopeVersion of [undefined, 2]) {
+  for (const scopeVersion of [undefined, 2, 3]) {
     const oldCapture = await submit({ ...har, report: { ...report, scopeVersion } });
     assert.equal(oldCapture.coverageKey, undefined);
     assert.equal(oldCapture.harScopeVersion, undefined);
@@ -126,11 +126,12 @@ await withHostedAuth("production", async ({ prisma }) => {
     method: "PUT", body: { securityMode: "report", securityChecks: ["https", "nosniff"] },
   });
   const frozen = await freezeFlowDefinition(prisma, workspaceId, flow.id, userId);
-  const observations = (apiPath, pass = false, reverse = false) => {
+  const observations = (apiPath, pass = false, reverse = false, request = { method: "GET", bodyless: true }) => {
     const collector = createRunSecurityCollector({ securityMode: "report", securityChecks: ["https", "nosniff"] }, flow.id);
     const document = () => collector.observe("document", origin + "/private-fixture",
-      { "x-content-type-options": "nosniff" }, "GET");
-    const api = () => collector.observe("api", origin + apiPath, pass ? {"x-content-type-options":"nosniff"} : {}, "GET", "step");
+      { "x-content-type-options": "nosniff" }, { method: "GET", bodyless: true });
+    const api = () => collector.observe("api", origin + apiPath, pass ? {"x-content-type-options":"nosniff"} : {},
+      { ...request, stepId: "step" });
     if (!reverse) document();
     if (apiPath) api();
     if (reverse) document();
@@ -177,12 +178,39 @@ await withHostedAuth("production", async ({ prisma }) => {
   ]) await submit(assessRun((await run(extra)).id), 400);
 
   const recorded = await submit(assessRun(complete.id));
-  assert.equal(recorded.runScopeVersion, 2);
+  assert.equal(recorded.runScopeVersion, 3);
   assert.equal(recorded.commitSha, "a123bcdef");
   assert.equal(recorded.status, "failed", "Recompute the result from observations even when metrics claim a pass");
   assert.equal(recorded.findings[0].failedResponses, 1);
   assert.equal(recorded.blocking, 1);
   assert.deepEqual(recorded.assessment, { profile: "run", documents: 1, apiResponses: 0, checkedRules: 2, passedRules: 1 });
+  const measured = async value => submit(assessRun((await run({ metrics: metrics(value) })).id));
+
+  // One endpoint can serve different operations. Both sources must preserve
+  // threshold decisions without claiming a later operation fixed the first.
+  async function postedCapture(pass) {
+    const entry = response(1, pass);
+    entry.request = { url: origin + "/graphql", method: "POST",
+      postData: { text: pass ? "private-fixture-catalog" : "private-fixture-orders" } };
+    const summary = await captureOf([entry]).assess(origin, "api");
+    assert.doesNotMatch(JSON.stringify(summary), /private-fixture/);
+    return submit({ ...har, report: summary });
+  }
+  const postedRun = pass => measured(observations("/graphql", pass, false, { method: "POST", bodyless: false }));
+  for (const assess of [postedCapture, postedRun]) {
+    const previous = await assess(false);
+    const current = await assess(true);
+    assert.equal(previous.blocking, 1);
+    assert.equal(current.blocking, 0);
+    assert.equal(previous.coverageKey, undefined);
+    assert.equal(current.coverageKey, undefined);
+    assert.equal(previous.findings[0].fingerprint, undefined);
+    const comparison = compareReports(current, previous);
+    assert(comparison.reason);
+    assert.deepEqual(comparison.items, []);
+  }
+  assert.equal(observations("/graphql", true, false, { method: "POST" }).observedScope, undefined);
+
   await threshold("report");
   const replay = await submit(assessRun(complete.id));
   assert.equal(replay.status, "reported");
@@ -190,7 +218,6 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert.equal(replay.coverageKey, recorded.coverageKey);
   const changed = await run({ targetUrl: origin + "/different-path" });
   assert.notEqual((await submit(assessRun(changed.id))).coverageKey, recorded.coverageKey);
-  const measured = async value => submit(assessRun((await run({ metrics: metrics(value) })).id));
   const before = await measured(observations("/checkout"));
   const admin = await measured(observations("/checkout?view=admin&token=secret-cookie"));
   const customer = await measured(observations("/checkout?view=public", true));
@@ -214,18 +241,23 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert.equal(compareReports(verified, before).items[0].change, "resolved");
   const legacy = await measured({ ...security, observedScope: undefined });
   assert.equal(legacy.coverageKey, undefined);
-  assert.equal((await measured({ ...security, scopeVersion: undefined })).coverageKey, undefined);
+  for (const scopeVersion of [undefined, 2]) {
+    const prior = await measured({ ...security, scopeVersion });
+    assert.equal(prior.coverageKey, undefined);
+    assert.equal(prior.total, recorded.total);
+  }
   assert(compareReports(legacy, before).reason);
   assert(!JSON.stringify(before).includes("observedScope"));
   const rows = await prisma.labRecord.findMany({ where: { workspaceId, kind: "security-report" }, select: { data: true } });
-  assert.equal(rows.length, 22);
+  assert.equal(rows.length, 28);
   assert.doesNotMatch(JSON.stringify(rows), privateData);
   assert(!JSON.stringify(rows).includes(report.scopeKey));
   assert.equal((await request(reports + "?report=" + first.id, { as: viewer })).reports.find(row => row.id === first.id).status, "passed");
 
-  // Legacy keys omit query variants or request counts.
+  // Legacy keys omit query variants, request counts or body presence.
   for (const [saved, version, oldVersion] of [
-    [first, "harScopeVersion", 1], [first, "harScopeVersion", 2], [recorded, "runScopeVersion", 1],
+    [first, "harScopeVersion", 1], [first, "harScopeVersion", 2], [first, "harScopeVersion", 3],
+    [recorded, "runScopeVersion", 1], [recorded, "runScopeVersion", 2],
   ]) {
     const original = await prisma.labRecord.findUniqueOrThrow({ where: { id: saved.id } });
     const old = { ...JSON.parse(original.data), [version]: oldVersion };

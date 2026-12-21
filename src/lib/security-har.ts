@@ -67,13 +67,72 @@ function kindOf(resourceType: unknown, contentType: unknown) {
   }
 }
 
+// Exports can omit or redact bodies. Check presence and framing only, without
+// reading postData or making its contents part of the comparison key.
+function mayHaveBody(request: Record<string, unknown>) {
+  const { method, bodySize, headers } = request;
+  if (Object.hasOwn(request, "postData")) return true;
+  // Allow abbreviated browser GET and HEAD entries. An explicit unknown
+  // size (-1) or conflicting framing still prevents comparison.
+  if (bodySize === undefined) {
+    if (method !== "GET" && method !== "HEAD") return true;
+  } else if (bodySize !== 0) return true;
+  if (headers === undefined) return false;
+  if (!Array.isArray(headers)) return true;
+  return headers.some(field => {
+    if (typeof field?.name !== "string") return true;
+    const name = field.name.trim().toLowerCase();
+    return name === "transfer-encoding" ||
+      (name === "content-length" && (typeof field.value !== "string" || field.value.trim() !== "0"));
+  });
+}
+
+function ambiguousRequest(request: Record<string, unknown>, url: URL) {
+  // Some exporters redact the URL but keep separate query metadata.
+  const { queryString } = request;
+  return !!url.search || (queryString !== undefined && (!Array.isArray(queryString) || queryString.length > 0)) ||
+    mayHaveBody(request);
+}
+
+// A redirected form submission can look like an ordinary GET. Follow only
+// links recorded in the capture, in any order, without counting 3xx responses.
+function ambiguousRedirects(entries: unknown[]) {
+  const links = new Map<string, string[]>();
+  const targets = new Set<string>();
+  for (const raw of entries) {
+    const entry = object(raw);
+    if (entry._error || entry._failureText) continue;
+    const response = object(entry.response);
+    if (response._error || response._failureText || typeof response.status !== "number" ||
+        ![301, 302, 303, 307, 308].includes(response.status)) continue;
+    const location = response.redirectURL || (Array.isArray(response.headers) &&
+      response.headers.find(h => typeof h?.name === "string" && h.name.toLowerCase() === "location")?.value);
+    if (typeof location !== "string" || !location) continue;
+    const request = object(entry.request);
+    if (typeof request.url !== "string" || !URL.canParse(location, request.url)) invalid();
+    const from = new URL(request.url);
+    const to = new URL(location, from);
+    const source = from.origin + from.pathname;
+    const target = to.origin + to.pathname;
+    const destinations = links.get(source) ?? [];
+    destinations.push(target);
+    links.set(source, destinations);
+    if (ambiguousRequest(request, from) || to.search) targets.add(target);
+  }
+  // Set iteration visits newly reached destinations once, including in cycles.
+  for (const source of targets) {
+    for (const target of links.get(source) ?? []) targets.add(target);
+  }
+  return targets;
+}
+
 function newGroup() {
   const collector = (profile: AssessmentProfile) =>
     createSecurityCollector({ securityMode: "report", securityChecks: assessmentProfiles[profile].checks })!;
   return {
     web: collector("web"), api: collector("api"), sensitive: collector("sensitive"),
     documentScope: [] as string[], apiScope: [] as string[],
-    hasQuery: { document: false, api: false },
+    ambiguous: { document: false, api: false },
   };
 }
 
@@ -81,6 +140,7 @@ function newGroup() {
 // references the HAR entries, bodies, cookies, header values or query strings.
 function groupResponses(entries: unknown[]) {
   const groups = new Map<string, ReturnType<typeof newGroup>>();
+  const redirected = ambiguousRedirects(entries);
   for (const raw of entries) {
     const entry = object(raw);
     if (entry._error || entry._failureText) continue;
@@ -89,7 +149,8 @@ function groupResponses(entries: unknown[]) {
     if (response._error || response._failureText || status === 0 || status === -1) continue;
     if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) invalid();
     if (status < 200 || status >= 300 || response.redirectURL) continue;
-    const { url, method, queryString } = object(entry.request);
+    const request = object(entry.request);
+    const { url, method } = request;
     if (typeof url !== "string" || typeof method !== "string" || method.length > 64 || !token.test(method)) invalid();
     if (!/^https?:\/\//i.test(url)) {
       if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^https?:/i.test(url)) continue;
@@ -108,10 +169,7 @@ function groupResponses(entries: unknown[]) {
       groups.set(origin, group);
     }
     const scope = kind === "document" ? group.documentScope : group.apiScope;
-    // Some exporters redact the URL but keep separate query metadata.
-    if (parsed.search || (queryString !== undefined && (!Array.isArray(queryString) || queryString.length))) {
-      group.hasQuery[kind] = true;
-    }
+    if (ambiguousRequest(request, parsed) || redirected.has(origin + pathname)) group.ambiguous[kind] = true;
     // Each observation contributes to the checks, including repeats. Sort a
     // copy at digest time so order and response outcomes don't affect scope.
     scope.push(JSON.stringify([kind, method, origin, pathname]));
@@ -147,7 +205,7 @@ export function readHarCapture(text: string) {
       if (assessmentProfiles[profile].requiresDocument && !documents) throw new Error("Choose an origin with a page response for this profile.");
       if (profile === "api" && !apiResponses) throw new Error("Choose an origin with an API response for this profile.");
       const scope = profile === "api" ? [...group.apiScope] : [...group.apiScope, ...group.documentScope];
-      const ambiguous = group.hasQuery.api || (profile !== "api" && group.hasQuery.document);
+      const ambiguous = group.ambiguous.api || (profile !== "api" && group.ambiguous.document);
       return { profile, scopeVersion: HAR_SCOPE_VERSION, scopeKey: ambiguous ? null : await scopeDigest(scope),
         documents, apiResponses, checks };
     },

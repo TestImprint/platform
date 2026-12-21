@@ -15,10 +15,9 @@ export const DEFAULT_SECURITY_CHECKS: SecurityCheck[] = ["https", "nosniff", "cs
 export const SECURITY_MODES = ["off", "report", "enforce"] as const;
 export const VULNERABILITY_THRESHOLDS = ["report", "critical", "high", "moderate", "low"] as const;
 export type VulnerabilityThreshold = typeof VULNERABILITY_THRESHOLDS[number];
-// Earlier observations omitted query variants and cannot prove equal coverage.
-export const RESPONSE_SCOPE_VERSION = 2;
-// Earlier HAR digests collapsed repeated requests to the same URL.
-export const HAR_SCOPE_VERSION = 3;
+// Earlier scopes could equate requests carrying different bodies.
+export const RESPONSE_SCOPE_VERSION = 3;
+export const HAR_SCOPE_VERSION = 4;
 export type SecurityReport = {
   mode: Exclude<SecurityMode, "off">;
   status: "passed" | "failed" | "unavailable";
@@ -31,7 +30,11 @@ export type SecurityReport = {
 type Policy = { securityMode?: string; securityChecks?: string | readonly string[] };
 type Kind = "document" | "api";
 export type SecurityCollector = {
-  observe(kind: Kind, url: string, headers: Record<string, string>, method?: string, stepId?: string): void;
+  observe(kind: Kind, url: string, headers: Record<string, string>, request?: {
+    method: string;
+    stepId?: string;
+    bodyless: boolean;
+  }): void;
   unavailable(kind: Kind): void;
   report(): SecurityReport;
 };

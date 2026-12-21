@@ -7003,13 +7003,13 @@ export interface components {
         HarAssessmentInput: {
             /** @enum {string} */
             profile: "web" | "api" | "sensitive";
-            /** @description Browser-generated digest of the assessed request scope. Use null when any included request has query parameters. */
+            /** @description Browser-generated digest that counts each selected request, including repeats. Use null if a selected request has a query, has a body, or might have a body. */
             scopeKey: string | null;
             /**
-             * @description Version 3 preserves repeated observations of each request. Version 2 or omitted versions are accepted for threshold decisions only.
+             * @description Comparisons require version 4 and a non-null scopeKey. Summaries with version 2, version 3 or no version remain valid for threshold decisions only.
              * @enum {integer}
              */
-            scopeVersion?: 2 | 3;
+            scopeVersion?: 2 | 3 | 4;
             documents: number;
             apiResponses: number;
             checks: {
@@ -7083,9 +7083,9 @@ export interface components {
             sarifParserVersion?: number;
             /** @description Version of the SARIF job coverage used for report comparisons. */
             sarifScopeVersion?: number;
-            /** @description Version of the observed response comparison scope. */
+            /** @description Test run comparisons require version 3. */
             runScopeVersion?: number;
-            /** @description Comparable HAR summaries use version 3 to preserve per-request counts. */
+            /** @description HAR comparisons require version 4. */
             harScopeVersion?: number;
             /** @description False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. */
             coverageComplete?: boolean;
@@ -7136,13 +7136,13 @@ export interface components {
             status: "passed" | "failed" | "unavailable";
             documents: number;
             apiResponses: number;
-            /** @description Digest of comparable responses observed by the runner. Absent for incomplete or query-dependent observations. */
+            /** @description The runner returns a digest only for complete observations when it can exclude queries and request bodies. */
             observedScope?: string;
             /**
-             * @description Only observations with version 2 can establish a comparison.
+             * @description Only version 3 observations can establish a comparison.
              * @constant
              */
-            scopeVersion?: 2;
+            scopeVersion?: 3;
             checks: {
                 id: components["schemas"]["SecurityCheck"];
                 passed: number;

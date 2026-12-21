@@ -40,7 +40,7 @@ assert.deepEqual(capture.origins, [
 assert.doesNotMatch(JSON.stringify(capture), /private-|secret-/);
 const web = await capture.assess(origin, "web");
 assert.deepEqual(Object.keys(web).sort(), ["apiResponses", "checks", "documents", "profile", "scopeKey", "scopeVersion"]);
-assert.equal(web.scopeVersion, 3);
+assert.equal(web.scopeVersion, 4);
 assert.equal(web.profile, "web");
 assert.equal(web.documents, 1);
 assert.equal(web.apiResponses, 1);
@@ -77,6 +77,55 @@ const redacted = entry("fetch", origin + "/private-total");
 redacted.request.queryString = [{ name: "view", value: "private-query" }];
 assert.equal((await readHarCapture(har([redacted])).assess(origin, "api")).scopeKey, null);
 
+// Omitted or inconsistent body metadata cannot establish equivalent operations.
+const apiScope = async entries => (await readHarCapture(har(entries)).assess(origin, "api")).scopeKey;
+const withRequest = (item, patch) => ({ ...item, request: { ...item.request, ...patch } });
+for (const patch of [
+  { postData: { text: "private-operation" }, bodySize: 0 }, { postData: null },
+  { method: "POST" }, { method: "PUT" }, { method: "PATCH" }, { method: "DELETE" },
+  { bodySize: 12 }, { bodySize: -1 }, { bodySize: null }, { bodySize: "0" },
+  { bodySize: 0, headers: [field("Content-Length", "12")] },
+  { headers: [field("content-length", "unknown")] }, { headers: [field("Transfer-Encoding", "chunked")] },
+  { headers: null }, { headers: [null] },
+]) {
+  const imported = readHarCapture(har([page, api, withRequest(api, patch), otherApi]));
+  for (const profile of ["api", "web", "sensitive"]) {
+    const selected = await imported.assess(origin, profile);
+    assert.equal(selected.scopeKey, null);
+    assert.equal(selected.apiResponses, 2);
+    assert.equal(selected.checks.find(check => check.id === "nosniff").passed, profile === "api" ? 2 : 3);
+    assert.doesNotMatch(JSON.stringify(selected), /private-|secret-|fixture/);
+  }
+  assert.equal((await imported.assess(other, "api")).scopeKey, http.scopeKey);
+}
+const form = withRequest(page, { method: "POST", postData: { params: [{ name: "id", value: "private-id" }] } });
+const submitted = readHarCapture(har([form, api]));
+assert.equal((await submitted.assess(origin, "web")).scopeKey, null);
+assert.equal((await submitted.assess(origin, "sensitive")).scopeKey, null);
+assert.equal((await submitted.assess(origin, "api")).scopeKey, apiOnly.scopeKey);
+// The redirect itself contributes no check. Its final response can still
+// depend on the submitted data, even with out-of-order HAR entries.
+const redirect = (source, redirectURL) => ({
+  ...source, response: { status: 303, redirectURL, headers: [] },
+});
+const redirected = readHarCapture(har([
+  page, api, redirect(entry("document", origin + "/result"), "/private-cart"),
+  redirect(form, "/result"), otherApi,
+]));
+const afterForm = await redirected.assess(origin, "web");
+assert.equal(afterForm.scopeKey, null);
+assert.deepEqual(afterForm.checks, web.checks);
+assert.equal((await redirected.assess(origin, "api")).scopeKey, apiOnly.scopeKey);
+assert.equal((await redirected.assess(other, "sensitive")).scopeKey, http.scopeKey);
+assert.equal(await apiScope([redirect(api, "/private-total"), api]), apiOnly.scopeKey);
+assert.equal(await apiScope([redirect(form, "/elsewhere"), api]), apiOnly.scopeKey);
+const emptyPost = entry("fetch", origin + "/private-total", common, "", "POST");
+emptyPost.request.bodySize = 0;
+emptyPost.request.headers.push(field("Content-Length", "0"));
+assert.match(await apiScope([emptyPost]), /^[a-f0-9]{64}$/);
+assert.match(await apiScope([withRequest(api, { method: "HEAD" })]), /^[a-f0-9]{64}$/);
+assert.equal(await apiScope([withRequest(api, { bodySize: 0 })]), apiOnly.scopeKey);
+
 // Reordering and fragments do not change the request scope.
 const changed = entry(undefined, origin + "/private-cart", [field("Content-Type", "text/html; charset=UTF-8")]);
 const json = entry(undefined, origin + "/private-total#changed", [], "application/problem+json");
@@ -91,11 +140,10 @@ assert.equal((await readHarCapture(har([page, api, api])).assess(origin, "web"))
 assert.equal(repeated.apiResponses, 2);
 assert.equal(repeated.checks.find(check => check.id === "nosniff").failed, 3);
 const second = entry("fetch", origin + "/another");
-const apiScope = async entries => (await readHarCapture(har(entries)).assess(origin, "api")).scopeKey;
 assert.equal(await apiScope([page, page, api]), apiOnly.scopeKey);
 assert.notEqual(await apiScope([api, api, second]), await apiScope([api, second, second]));
 for (const [site, item] of [
-  [origin, entry("fetch", origin + "/private-total", common, "", "POST")],
+  [origin, emptyPost],
   [origin, entry("xhr", origin + "/another")],
   [origin, entry("document", origin + "/private-total")],
   [other, entry("xhr", other + "/private-total")],

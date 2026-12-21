@@ -1,6 +1,20 @@
 import type { BrowserContext, Request, Response } from "playwright";
 import type { SecurityCollector } from "../security-policy";
 
+// A form submission can redirect to a GET. Withhold comparisons for the
+// entire navigation if any hop could have carried data, even if redacted.
+function bodylessNavigation(request: Request) {
+  try {
+    for (let hop: Request | null = request; hop; hop = hop.redirectedFrom()) {
+      if (!["GET", "HEAD"].includes(hop.method()) || hop.postDataBuffer() !== null) return false;
+    }
+    return true;
+  } catch {
+    // Missing request metadata does not invalidate the response checks.
+    return false;
+  }
+}
+
 // Observe only responses produced by normal top-level navigations. Keep
 // Playwright objects out of the report, including on a failed header read.
 export function observeSecurityDocuments(context: BrowserContext, security: SecurityCollector) {
@@ -36,7 +50,9 @@ export function observeSecurityDocuments(context: BrowserContext, security: Secu
     // headers() can omit security headers. allHeaders() reads the intercepted
     // response without replaying the request.
     const read = response.allHeaders().then(headers => {
-      if (!stopped) security.observe("document", response.url(), headers, request.method());
+      if (!stopped) security.observe("document", response.url(), headers, {
+        method: request.method(), bodyless: bodylessNavigation(request),
+      });
     }).catch(() => {
       if (!stopped) security.unavailable("document");
     }).finally(() => pending.delete(read));

@@ -100,7 +100,7 @@ Open **New assessment** and choose a source. TestImprint evaluates HTTPS and res
 | API | Checks HTTPS, content type protection and strict transport security on API responses only. |
 | Sensitive application | Adds a no-store requirement for each page and API response to the web checks. For an API-only capture, it skips page checks. |
 
-The HAR reader considers successful HTTP(S) page and API responses with a 2xx status. It skips redirects, failed requests and static assets. The file stays in your browser. TestImprint receives the profile, counts, a digest of the request scope, the assessment name and any commit SHA you enter. The browser omits URLs, headers, cookies and bodies from the submission. Keep sensitive details out of names.
+The HAR reader considers successful HTTP(S) page and API responses with a 2xx status. It skips redirects, failed requests and static assets. The file stays in your browser. TestImprint receives the profile, counts, the assessment name and any commit SHA you enter. The browser includes a digest of the request scope only when the assessment supports comparison. It omits URLs, headers, cookies and bodies from the submission. Keep sensitive details out of names.
 
 Review **Check preview**, enter an **Assessment name** and select **Run assessment**. Each failed rule counts as one finding, with the number of responses that failed it. HTTPS failures are high severity. Referrer policy and opener isolation failures are low. The other rules are moderate. A finding at or above the workspace report threshold fails the assessment unless **Report only** is selected. This decision leaves the original test result unchanged.
 
@@ -126,7 +126,9 @@ After upgrading, import a fresh SARIF baseline. Reports and assignments saved be
 
 Response assessments compare rules. HAR comparisons require the same profile and the same number of observations for each request type, method, origin and path. Order does not matter. If a capture includes two responses for a page and the next includes only one, the missing response cannot establish a fix. Test runs must match on flow, definition, starting origin and path, checks, API step IDs and observed responses, including repetitions.
 
-Query parameters can select different pages at the same path. TestImprint skips comparisons when a selected HAR request, a recorded response or the run’s starting URL includes a query. This keeps sensitive query values out of the comparison data. Comparisons require version 3 scope evidence for HAR captures and version 2 for test runs. Earlier assessments remain visible and retain their threshold decisions.
+Two requests to the same path can perform different operations. For example, two calls to `POST /graphql` may use different request bodies. TestImprint skips comparisons if any request included in the assessment has a query or a body, or if it cannot tell whether the request had a body. This includes a form submission that leads to a page through a recorded redirect. A query in the run’s starting URL also prevents comparison. The checks still count toward the threshold, and private queries and bodies stay out of the comparison data.
+
+After upgrading, use a fresh baseline for response assessments. Comparisons require version 4 scope evidence for HAR captures and version 3 for test runs. Earlier assessments remain visible and retain their threshold decisions.
 
 Choose **Create defect** to assign a finding to a workspace member. The assignee can open the highlighted finding from the notification bell. Select its status to reassign, resolve or reopen it. Matching findings with stable identifiers in the same series share the defect. A status change leaves the original report verdict intact.
 

@@ -893,7 +893,7 @@ Use a name of 1–100 characters. The optional top-level `commitSha` accepts 7�
 | `format` | `report` |
 | --- | --- |
 | `run-checks` | An object containing only `runId`. The server reads the recorded checks from an eligible, passed browser or API run in this workspace. |
-| `har` | A browser-generated summary with `profile` (`web`, `api` or `sensitive`), `scopeKey`, `documents`, `apiResponses` and `checks`. Keep the HAR file local. |
+| `har` | A browser-generated summary with `profile` (`web`, `api` or `sensitive`), `scopeVersion`, `scopeKey`, `documents`, `apiResponses` and `checks`. Keep the HAR file local. |
 | `nessus` | An XML string containing one Nessus v2 report with at least one item per host and up to 20,000 items. The server counts each plugin once at its highest severity. |
 | `sarif` or `npm-audit` | A JSON object containing a SARIF 2.1.0 or npm audit v2 report. |
 
@@ -903,7 +903,11 @@ For example, use a run ID from `GET /api/quality/security-runs` with `eligible: 
 {"name":"Checkout staging","format":"run-checks","report":{"runId":"run_id"}}
 ```
 
-Response assessments require 1–20,000 responses. For HAR, send one row per profile check with `id`, `passed`, `failed` and `unavailable`. Counts must cover exactly the applicable responses, with zero unavailable. The browser sends `scopeVersion: 3` and a `scopeKey` containing a 64-character lowercase hex digest of the selected request scope. The digest includes each occurrence of a request, regardless of order. If any selected request includes query parameters, send `null` for `scopeKey`. Summaries with version 2, no version or no digest still receive a threshold decision but cannot establish a comparison. The server validates the submitted counts without contacting the site. The raw capture stays in the browser.
+Response assessments require 1–20,000 responses. For HAR, send one row per profile check with `id`, `passed`, `failed` and `unavailable`. Counts must cover exactly the applicable responses, with zero unavailable. The server validates the submitted counts without contacting the site. The raw capture stays in the browser.
+
+The browser sends `scopeVersion: 4` for HAR summaries. The `scopeKey` is a 64-character lowercase hex digest that counts each occurrence of a selected request, regardless of order. Send `null` for `scopeKey` if any selected request has a query or a body, or if the capture leaves body presence uncertain. Summaries with a null key, version 2 or 3, or no version still receive a threshold decision. They cannot establish a comparison.
+
+For `run-checks`, the server uses the recorded scope from the run. Comparisons require `scopeVersion: 3` and `observedScope`. The runner omits the digest if a request has a query or a body, or if it cannot verify that the request had no body. A query in the run’s starting URL also prevents comparison. Earlier runs with complete checks remain eligible for threshold decisions.
 
 Imported files must fit within 4 MiB. The encoded JSON request limit is 4 MiB plus 4 KiB, including escaped XML and metadata. A successful submission returns `201` even when the threshold fails. Use `status` (`passed`, `failed` or `reported`), `threshold` and `blocking` to decide how CI proceeds. Each summary keeps its original decision and severity counts. The server retains up to 100 redacted finding labels. `truncated` indicates that additional findings contributed to the totals.
 

@@ -171,23 +171,31 @@ await withHostedAuth("production", async ({ prisma }) => {
       await expect(main.getByText("1 failed response", { exact: true })).toBeVisible();
       return { saved, sent: response.request().postDataJSON() };
     }
-    await button("New assessment").click();
-    await expect(button("Run assessment")).toBeDisabled();
-    await form.getByLabel("HAR file", { exact: true }).setInputFiles({
-      name: "private-checkout.har", mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ log: { version: "1.2", entries: [{
-        _resourceType: "fetch", request: { method: "GET", url: targetUrl + "?auth=private-value" },
-        response: { status: 200, headers: [
-          { name: "X-Content-Type-Options", value: "nosniff" }, { name: "Set-Cookie", value: "private-cookie" },
-        ], content: { mimeType: "application/json", text: "private-body" } },
-      }] } })),
-    });
-    await expect(form.getByLabel("Assessment profile")).toHaveValue("api");
-    await expect(form.getByLabel("Origin")).toHaveValue("https://checkout.example.test");
-    await capture("assessment");
-    const har = await assess("Checkout API");
-    expect(har.sent.format).toBe("har");
-    expect(JSON.stringify(har.sent)).not.toMatch(/private-|checkout\.example|cookie|headers|content-type-options/i);
+    async function assessPrivateRequest(request) {
+      await button("New assessment").click();
+      await expect(button("Run assessment")).toBeDisabled();
+      await form.getByLabel("HAR file", { exact: true }).setInputFiles({
+        name: "private-checkout.har", mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify({ log: { version: "1.2", entries: [{
+          _resourceType: "fetch", request,
+          response: { status: 200, headers: [
+            { name: "X-Content-Type-Options", value: "nosniff" }, { name: "Set-Cookie", value: "private-cookie" },
+          ], content: { mimeType: "application/json", text: "private-body" } },
+        }] } })),
+      });
+      await expect(form.getByLabel("Assessment profile")).toHaveValue("api");
+      await expect(form.getByLabel("Origin")).toHaveValue("https://checkout.example.test");
+      if (request.method === "GET") await capture("assessment");
+      const har = await assess("Checkout API");
+      expect(har.sent.format).toBe("har");
+      expect(har.sent.report.scopeVersion).toBe(4);
+      expect(har.sent.report.scopeKey).toBeNull();
+      expect(har.saved.coverageKey).toBeUndefined();
+      expect(JSON.stringify(har.sent)).not.toMatch(/private-|checkout\.example|cookie|headers|content-type-options/i);
+      return har;
+    }
+    await assessPrivateRequest({ method: "GET", url: targetUrl + "?auth=private-value" });
+    const har = await assessPrivateRequest({ method: "POST", url: targetUrl, postData: { text: "private-operation" } });
     await expect(main.getByText(/Response check · Strict transport security/)).toBeVisible();
     await button("Remediation").click();
     await expect(dialog.getByText(/Strict-Transport-Security/)).toBeVisible();

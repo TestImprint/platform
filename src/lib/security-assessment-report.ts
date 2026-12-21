@@ -36,10 +36,10 @@ export function summarizeAssessment(
   const checkIds = report.checks.map(row => row.id).sort();
   let coverageKey: string | undefined;
   if (scopeKey && format === "har") {
-    coverageKey = identify("coverage-v3", format, profile, scopeKey,
+    coverageKey = identify(`coverage-v${HAR_SCOPE_VERSION}`, format, profile, scopeKey,
       String(report.documents), String(report.apiResponses), ...checkIds);
   } else if (scopeKey && report.observedScope) {
-    coverageKey = identify("run-coverage-v2", scopeKey, report.observedScope,
+    coverageKey = identify(`run-coverage-v${RESPONSE_SCOPE_VERSION}`, scopeKey, report.observedScope,
       String(report.documents), String(report.apiResponses), ...checkIds);
   }
   const counts: SecurityReportSummary["counts"] = { critical: 0, high: 0, moderate: 0, low: 0, info: 0 };

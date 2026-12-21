@@ -222,7 +222,11 @@ export async function executeApiStep(step: FlowStep, context: ApiExecutionContex
     context.apiResults[step.id].assertions.push({ label: "HTTP request", passed: false, message: maskText(error instanceof Error ? error.message : "Request could not complete.", context.secretValues) });
     throw new Error(context.apiResults[step.id].assertions[0].message);
   }
-  context.security?.observe("api", response.url.href, response.headers, response.method, step.id);
+  // A 303 can drop the body on the final hop. Keep the original, interpolated
+  // request's presence flag without giving the collector its contents.
+  context.security?.observe("api", response.url.href, response.headers, {
+    method: response.method, stepId: step.id, bodyless: api.body === undefined,
+  });
   let json: unknown;
   try { json = JSON.parse(response.text); } catch { json = undefined; }
   const assertions: ApiStepResult["assertions"] = [];

@@ -12,10 +12,12 @@ export function createRunSecurityCollector(
   const responses: string[] = [];
   let comparable = true;
   return {
-    observe(kind, rawUrl, headers, method, stepId) {
+    observe(kind, rawUrl, headers, request) {
       collector.observe(kind, rawUrl, headers);
       if (!comparable) return;
-      if (responses.length >= 20_000 || !method || !URL.canParse(rawUrl)) {
+      // Require positive evidence of a bodyless request. An unknown body can
+      // select a different operation even for the same flow, step and URL.
+      if (responses.length >= 20_000 || !request?.method || request.bodyless !== true || !URL.canParse(rawUrl)) {
         comparable = false;
         return;
       }
@@ -29,7 +31,7 @@ export function createRunSecurityCollector(
       // Omit credentials, query values, fragments, headers and bodies. Retain
       // only a digest for each observation until the final aggregate is built.
       responses.push(createHash("sha256").update(JSON.stringify([
-        kind, method.toUpperCase(), stepId ?? null, url.origin, url.pathname,
+        kind, request.method.toUpperCase(), request.stepId ?? null, url.origin, url.pathname,
       ])).digest("hex"));
     },
     unavailable(kind) {
@@ -40,7 +42,7 @@ export function createRunSecurityCollector(
       const report = collector.report();
       if (!comparable || !responses.length || responses.length !== report.documents + report.apiResponses) return report;
       const observedScope = createHash("sha256")
-        .update(JSON.stringify(["run-responses-v2", flowId, responses.slice().sort()])).digest("hex");
+        .update(JSON.stringify([`run-responses-v${RESPONSE_SCOPE_VERSION}`, flowId, responses.slice().sort()])).digest("hex");
       return { ...report, observedScope, scopeVersion: RESPONSE_SCOPE_VERSION };
     },
   };

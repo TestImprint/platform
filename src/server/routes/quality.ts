@@ -242,7 +242,7 @@ const reportInput = z.discriminatedUnion("format", [
   reportMetadata.extend({ format: z.literal("har"), report: z.object({
     profile: z.enum(["web", "api", "sensitive"]),
     scopeKey: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
-    scopeVersion: z.union([z.literal(2), z.literal(HAR_SCOPE_VERSION)]).optional(),
+    scopeVersion: z.union([z.literal(2), z.literal(3), z.literal(HAR_SCOPE_VERSION)]).optional(),
     documents: z.number().int().min(0).max(20_000),
     apiResponses: z.number().int().min(0).max(20_000),
     checks: z.array(z.object({

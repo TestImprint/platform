@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSecurityCollector, securityForPolicy } from "../src/lib/security-policy.ts";
+import { createRunSecurityCollector } from "../src/lib/runner/security-coverage.ts";
+import { observeSecurityDocuments } from "../src/lib/runner/security-documents.ts";
 
 const all = ["https", "nosniff", "csp", "referrer", "hsts", "framing", "coop", "no-store"];
 const policy = { securityMode: "enforce", securityChecks: all };
@@ -92,6 +95,33 @@ for (const invalid of [
   { ...passed, checks: passed.checks.map(() => passed.checks[0]) },
 ]) assert.equal(securityForPolicy(policy, invalid).status, "unavailable");
 
+// A form POST can finish at the same URL as an ordinary page navigation.
+const navigation = (method, prior = null) => ({
+  method: () => method, redirectedFrom: () => prior, postDataBuffer: () => null,
+  isNavigationRequest: () => true, resourceType: () => "document",
+  frame: () => ({ parentFrame: () => null }), url: () => "https://fixture.example.test/page",
+});
+async function documentScope(request) {
+  const context = new EventEmitter();
+  const security = createRunSecurityCollector(policy, "fixture-flow");
+  const finish = observeSecurityDocuments(context, security);
+  context.emit("response", {
+    request: () => request, url: request.url, status: () => 200, allHeaders: async () => compliant,
+  });
+  await finish();
+  const report = security.report();
+  assert.equal(report.documents, 1);
+  assert.equal(report.status, "passed");
+  assert.doesNotMatch(JSON.stringify(report), /fixture-private/);
+  return report.observedScope;
+}
+assert.match(await documentScope(navigation("GET", navigation("GET"))), /^[0-9a-f]{64}$/);
+for (const request of [
+  navigation("POST"), navigation("GET", navigation("POST")),
+  { ...navigation("GET"), postDataBuffer: () => Buffer.from("fixture-private") },
+  { ...navigation("GET"), postDataBuffer: () => { throw new Error("Missing metadata"); } },
+]) assert.equal(await documentScope(request), undefined);
+
 const directory = await mkdtemp(join(tmpdir(), "testimprint-security-policy-"));
 const database = join(directory, "test.db");
 Object.assign(process.env, {
@@ -138,17 +168,27 @@ try {
   assert.equal(check(observed, "nosniff").passed, 1);
   assert.doesNotMatch(JSON.stringify(observed), /127\.0\.0\.1|fixture-private|\/data/);
 
-  const { createRunSecurityCollector } = await import("../src/lib/runner/security-coverage.ts");
-  async function recordedScope(method, path) {
+  async function recordedScope(method, path, operation) {
     const security = createRunSecurityCollector({ securityMode: "report" }, "fixture-flow");
     const execution = createRunnerContext({ targetUrl: url, allowPrivateApi: true, security });
-    await executeApiStep({ id: "read", action: "api", api: { method, url: path } }, execution);
-    return security.report().observedScope;
+    if (operation) execution.vars.operation = operation;
+    const api = { method, url: path, body: operation ? '{"operation":"{{operation}}"}' : undefined };
+    await executeApiStep({ id: "read", action: "api", api }, execution);
+    const report = security.report();
+    assert.equal(report.apiResponses, 1);
+    assert.doesNotMatch(JSON.stringify(report), /fixture-private|operation/);
+    return report.observedScope;
   }
   const redirected = await recordedScope("POST", "/redirect");
   assert.match(redirected, /^[0-9a-f]{64}$/);
   assert.equal(redirected, await recordedScope("GET", "/data"));
-  assert.notEqual(redirected, await recordedScope("POST", "/data"));
+  const bodylessPost = await recordedScope("POST", "/data");
+  assert.match(bodylessPost, /^[0-9a-f]{64}$/);
+  assert.notEqual(redirected, bodylessPost);
+  for (const operation of ["fixture-private-orders", "fixture-private-catalog"]) {
+    assert.equal(await recordedScope("POST", "/data", operation), undefined);
+    assert.equal(await recordedScope("POST", "/redirect", operation), undefined);
+  }
 
   const user = name => prisma.user.create({ data: { email: name + "@policy.test", workspace: name, password: "" } });
   const owner = await user("owner"), editor = await user("editor");
