@@ -258,6 +258,31 @@ await withHostedAuth("test", async ({ prisma }) => {
       assert.deepEqual(rotated.advisories, found.advisories);
       assert.equal(JSON.parse(calls.at(-1).init.body).package.purl, privatePurl);
     } finally { process.env.AUTH_SECRET = authKey; }
+    // A workspace limit is a moving window. A retry of the same component
+    // must reach the provider as soon as that window reopens.
+    const limited = await account("sbom-retry");
+    const inventory = await upload("Retry timing", { ...bom, components: Array.from({ length: 9 }, (_, i) => ({
+      type: "library", name: "retry-" + i, version: "1.0.0", purl: "pkg:npm/retry-" + i + "@1.0.0",
+    })) }, limited);
+    const checkComponent = index => request(endpoint + "/" + inventory.id + "/advisories", {
+      method: "POST", actor: limited, body: { index, authorized: true },
+    });
+    const realNow = Date.now;
+    let time = realNow();
+    try {
+      Date.now = () => time;
+      const before = calls.length;
+      for (let i = 0; i < 8; i++) assert.equal((await checkComponent(i)).status, "available");
+      const blocked = await checkComponent(8);
+      assert.equal(blocked.status, "rate_limited");
+      assert.equal(blocked.retryAfterSeconds, 30);
+      time += 29_000;
+      assert.equal((await checkComponent(8)).retryAfterSeconds, 1);
+      assert.equal(calls.length, before + 8);
+      time += 1_000;
+      assert.equal((await checkComponent(8)).status, "available");
+      assert.equal(calls.length, before + 9);
+    } finally { Date.now = realNow; }
     assert.equal((await prisma.labRecord.findUniqueOrThrow({ where: { id: created.id } })).data, stored.data,
       "advisory lookups must not mutate the saved SBOM snapshot");
   } finally { globalThis.fetch = originalFetch; }

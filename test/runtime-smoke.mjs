@@ -21,6 +21,7 @@ const env = {
   NODE_ENV: "production",
   RUN_WORKER_CONCURRENCY: "1",
   RUN_WORKER_DRAIN_MS: "10000",
+  TESTIMPRINT_RESTORE_MODE: "0",
   SUITE_SCHEDULER_DISABLED: "0",
   SUITE_SCHEDULER_TICK_MS: "5000",
   ALLOW_PRIVATE_WEBHOOKS: "1",
@@ -64,12 +65,12 @@ let connector;
 let connectorExited;
 for (const stream of [app.stdout, app.stderr]) stream.on("data", (chunk) => { logs += chunk; });
 const appExited = new Promise((resolve) => app.once("exit", (code) => resolve(code)));
-async function waitFor(check, label, timeout = 45_000) {
+async function waitFor(check, label, timeout = 45_000, child = app) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await check();
     if (value) return value;
-    if (app.exitCode !== null) throw new Error(`Application exited while waiting for ${label}:\n${logs}`);
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Application exited while waiting for ${label}:\n${logs}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`Timed out waiting for ${label}:\n${logs}`);
@@ -225,6 +226,36 @@ try {
   assert.equal(drained.status, "passed", `shutdown should drain the active worker: ${logs}`);
   assert(drained.qualityFinalizedAt);
   console.log("Graceful drain passed with Redis disabled.");
+
+  // Restart the disposable database with overdue work. A startup poll would pause
+  // the old schedule or claim the queued record before anyone signs in.
+  const { workspaceId, userId } = drained;
+  const record = { workspaceId, createdById: userId, name: "Rehearsal" };
+  await db.labRecord.create({ data: { ...record, kind: "security-scan-schedule", status: "active",
+    expiresAt: new Date(0), data: JSON.stringify({ authorized: true, targetId: "retired",
+      targetConfigHash: "removed", intervalHours: 24 }) } });
+  await db.labRecord.create({ data: { ...record, kind: "quality-lab-job", status: "queued", data: "{}" } });
+  const snapshot = () => db.labRecord.findMany({ where: { workspaceId }, orderBy: { id: "asc" } });
+  const before = await snapshot();
+  const restore = spawn(process.execPath, ["--import", "tsx", "src/server/start.ts"], {
+    env: { ...env, TESTIMPRINT_RESTORE_MODE: "1", SECURITY_SCAN_SCHEDULER_DISABLED: "0", QUALITY_LAB_WORKER_DISABLED: "0" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise(resolve => restore.once("exit", resolve));
+  for (const stream of [restore.stdout, restore.stderr]) stream.on("data", chunk => { logs += chunk; });
+  try {
+    await waitFor(async () => {
+      try { return (await fetch(env.PUBLIC_APP_URL + "/readyz")).ok; } catch { return false; }
+    }, "restore readiness", 45_000, restore);
+    await waitFor(() => logs.includes("Restore rehearsal mode active"), "restore mode confirmation", 5_000, restore);
+    restore.kill("SIGTERM");
+    assert.equal(await Promise.race([exited, new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("Restore shutdown timed out")), 15_000).unref())]), 0, logs);
+    assert.deepEqual(await snapshot(), before);
+    console.log("Restore rehearsal preserved overdue schedules and queued work.");
+  } finally {
+    if (restore.exitCode === null) { restore.kill("SIGKILL"); await exited; }
+  }
 } finally {
   if (connector?.exitCode === null) { connector.kill("SIGKILL"); await connectorExited; }
   if (app.exitCode === null) { app.kill("SIGKILL"); await appExited; }

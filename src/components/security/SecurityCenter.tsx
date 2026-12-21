@@ -21,6 +21,12 @@ type Tab = typeof tabs[number] | "Import" | "Assessment";
 const time = (s: string) => new Date(s).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const shortLabel = (r: ImportedReport) => (r.commitSha?.slice(0, 8) || r.id.slice(-6)) + " · " + time(r.createdAt);
 
+function fetchReports(workspaceId: string, signal: AbortSignal, id?: string) {
+  return fetchJson<ReportList>("/api/quality/security-reports" + (id ? "?report=" + encodeURIComponent(id) : ""), {
+    signal, cache: "no-store", headers: { "X-Workspace": workspaceId },
+  });
+}
+
 function PolicyEditor({ workspaceId, canManage, reports }: { workspaceId: string; canManage: boolean; reports: ReportList }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<QualityPolicy>();
@@ -73,11 +79,13 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
   const client = useQueryClient();
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("Findings");
-  const [baselineId, setBaseline] = useState<string>();
+  // An explicit comparison pins both reports, even on the default latest-report view.
+  const [selection, setSelection] = useState<{ reportId: string; baselineId: string }>();
+  const currentId = selection?.reportId ?? reportId;
+  const baselineId = selection?.baselineId;
   const reports = useQuery({
-    queryKey: ["quality", "security-reports", workspaceId, reportId ?? "recent"],
-    queryFn: ({ signal }) => fetchJson<ReportList>("/api/quality/security-reports" +
-      (reportId ? "?report=" + encodeURIComponent(reportId) : ""), { signal, cache: "no-store", headers: { "X-Workspace": workspaceId } }),
+    queryKey: ["quality", "security-reports", workspaceId, currentId ?? "recent"],
+    queryFn: ({ signal }) => fetchReports(workspaceId, signal, currentId),
     refetchInterval: 30_000, retry: false,
   });
   const runs = useQuery({
@@ -87,12 +95,24 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
     }),
     refetchInterval: 30_000, retry: false,
   });
-  const history = reports.data?.reports ?? [];
-  const current = reportId ? history.find(r => r.id === reportId) : history[0];
+  const recent = reports.data?.reports ?? [];
+  const current = currentId ? recent.find(r => r.id === currentId) : recent[0];
+  const outsideHistory = !!current && !!baselineId && !recent.some(r => r.id === baselineId);
+  const baseline = useQuery({
+    queryKey: ["quality", "security-reports", workspaceId, "baseline", baselineId],
+    queryFn: ({ signal }) => fetchReports(workspaceId, signal, baselineId),
+    enabled: outsideHistory && !reports.error,
+    refetchInterval: 30_000, retry: false,
+  });
+  // The pinned endpoint also returns recent rows. Only add the exact requested ID.
+  const pinned = outsideHistory && !baseline.error && baseline.data?.reports.find(r => r.id === baselineId);
+  const history = pinned ? [...recent, pinned] : recent;
   const series = current && complete(current) ? history.filter(r =>
     sameSeries(current, r) && r.coverageKey === current.coverageKey && complete(r)) : [];
   const older = current ? series.slice(series.indexOf(current) + 1) : [];
-  const base = older.find(r => r.id === baselineId) ?? older[0];
+  const base = baselineId ? older.find(r => r.id === baselineId) : older[0];
+  const missingBaseline = !!baselineId && !base;
+  const loadingBaseline = outsideHistory && baseline.isPending;
   const comparison = current && compareReports(current, base);
   const select = (id?: string) => navigate({ to: "/dashboard/security", search: id ? { report: id } : {} });
   const importButton = canImport && <button className="sc-button sc-primary" onClick={() => setTab("Import")}>
@@ -121,8 +141,16 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
     </nav>
     {reports.error && <div className="sc-panel sc-pad" role="alert">{reports.error.message}
       <button className="sc-link ml-3" onClick={() => void reports.refetch()}>Retry</button>
-      {reportId && <button className="sc-link ml-3" onClick={() => void select()}>Recent reports</button>}</div>}
+      {currentId && <button className="sc-link ml-3" onClick={() => reportId ? void select() : setSelection(undefined)}>Recent reports</button>}</div>}
     {reports.isPending && <p role="status">Loading security reports…</p>}
+    {(tab === "Findings" || tab === "Evidence") && current && !reports.error && missingBaseline && (
+      loadingBaseline ? <p role="status">Loading selected baseline…</p> :
+        <div className="sc-panel sc-pad" role="alert">
+          The selected baseline is unavailable. Choose another comparison before exporting evidence.
+          {outsideHistory && <button className="sc-link ml-3" onClick={() => void baseline.refetch()}>Retry</button>}
+          <button className="sc-link ml-3" onClick={() => setSelection(undefined)}>Reset comparison</button>
+        </div>
+    )}
     {tab === "Assessment" && canImport && reports.data && <NewAssessment
       workspaceId={workspaceId} runs={runs.data?.runs ?? []} threshold={reports.data.threshold}
       runsLoading={runs.isPending} runsError={!!runs.error} onRetryRuns={() => { void runs.refetch(); }}
@@ -165,15 +193,16 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
           </select>
         </label>
         <label>Compare with
-          <select disabled={!base} value={base?.id ?? ""} onChange={e => setBaseline(e.target.value)}>
-            {!base && <option value="">No earlier report</option>}
+          <select disabled={!older.length} value={base?.id ?? ""}
+            onChange={e => setSelection({ reportId: current.id, baselineId: e.target.value })}>
+            {!base && <option disabled value="">{loadingBaseline ? "Loading baseline…" : missingBaseline ? "Baseline unavailable" : "No earlier report"}</option>}
             {older.map(r => <option key={r.id} value={r.id}>{shortLabel(r)}</option>)}
           </select>
         </label>
       </div>
-      <Findings key={current.id + ":" + base?.id} workspaceId={workspaceId} report={current}
+      {!missingBaseline && <Findings key={current.id + ":" + base?.id} workspaceId={workspaceId} report={current}
         history={series}
-        comparison={comparison} linkedIndex={linkedIndex} select={id => void select(id)} />
+        comparison={comparison} linkedIndex={linkedIndex} select={id => void select(id)} />}
     </> : <section className="sc-panel sc-empty">
       <div><span className="sc-kicker">Workspace reports</span><h2>Bring in your first report</h2>
         <p>{canImport ? "Import a Nessus, SARIF or npm audit report. Compare the next report to see what changed." :
@@ -196,6 +225,6 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
     {tab === "Policy" && reports.data && <PolicyEditor workspaceId={workspaceId} reports={reports.data} canManage={canManage} />}
     {tab === "Evidence" && (runs.error || reports.error ? <p role="alert">Evidence could not be refreshed.
       <button className="sc-link ml-2" onClick={() => { void runs.refetch(); void reports.refetch(); }}>Retry</button></p>
-      : runs.data && reports.data && <Evidence workspaceId={workspaceId} current={current} base={base} runs={runs.data.runs} />)}
+      : !missingBaseline && runs.data && reports.data && <Evidence workspaceId={workspaceId} current={current} base={base} runs={runs.data.runs} />)}
   </div>;
 }

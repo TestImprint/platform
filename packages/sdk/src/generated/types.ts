@@ -7076,6 +7076,8 @@ export interface components {
             hostCount?: number;
             /** @description Version of the SARIF interpretation used for release eligibility. */
             sarifParserVersion?: number;
+            /** @description Version of the SARIF job coverage used for report comparisons. */
+            sarifScopeVersion?: number;
             /** @description Version of the observed response comparison scope. */
             runScopeVersion?: number;
             /** @description False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. */
@@ -7105,6 +7107,12 @@ export interface components {
                 affectedHosts?: number;
                 /** @description Responses that failed this assessment rule. */
                 failedResponses?: number;
+                /** @description Workspace-specific SARIF reference stable across result reordering. */
+                occurrence?: string;
+                /** @description One-based run number in the original SARIF file. */
+                sourceRun?: number;
+                /** @description One-based result number within the source run for the highest reported severity. */
+                sourceResult?: number;
                 /** @description Exact CVE IDs supplied in Nessus plugin data. */
                 cves?: string[];
                 /** @description The Nessus plugin supplied more than 20 distinct CVE IDs. */

@@ -41,6 +41,7 @@ type Run = {
   id: string;
   status: string;
   attempt?: number;
+  maxAttempts?: number;
   retryOfId?: unknown;
   qualityVerdict: {
     status: string;
@@ -59,6 +60,7 @@ function matchesAttempt(run: Run): boolean {
     !validRun({ id: rootRunId }) || !validRun({ id: effectiveRunId }) ||
     !Number.isSafeInteger(attempts) || attempts < 1 ||
     !Number.isSafeInteger(attempt) || attempt < attempts ||
+    (run.maxAttempts !== undefined && (!Number.isSafeInteger(run.maxAttempts) || attempt > run.maxAttempts)) ||
     (attempts === 1) !== (rootRunId === effectiveRunId)
   ) return false;
 

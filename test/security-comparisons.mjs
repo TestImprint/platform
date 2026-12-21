@@ -114,6 +114,74 @@ assert.equal(configured("ordered", true, [disabled, downgraded]).coverageKey,
 const absent = configured("fixed", undefined, [], [{ ...hit, baselineState: "absent" }]);
 assert.deepEqual(compareReports(absent, enabled).items.map(item => item.change), ["resolved"]);
 
+// Identical tools and rules can belong to different CI jobs. A missing job
+// must never turn the findings from its last run into resolved items.
+const job = (id, files, correlationGuid) => ({
+  tool: { driver: { name: "Example", rules: [{ id: "A123" }] } },
+  automationDetails: { id, correlationGuid },
+  results: files.map(uri => ({ ruleId: "A123", level: "error", message: { text: privateNote },
+    locations: [{ physicalLocation: { artifactLocation: { uri } } }] })),
+});
+const jobs = (id, runs, key = identify()) => report(id, parseSecurityReport("sarif", { version: "2.1.0", runs }, key));
+const files = ["private-first.ts", "private-second.ts"];
+const frontend = job("private-frontend/", files);
+const backend = job("private-backend/", []);
+const both = jobs("both", [frontend, backend]);
+const removed = jobs("removed", [backend]);
+assert.notEqual(removed.coverageKey, both.coverageKey);
+unavailable(removed, both);
+assert.deepEqual(evidenceSnapshot("demo", [], removed, both).findings, []);
+unavailable(jobs("replacement", [job("private-other/", []), backend]), both);
+unavailable(jobs("same-category", [frontend, job("private-frontend/2", [])]), both);
+unavailable(jobs("unnamed", [job(undefined, files), job(undefined, [])]), jobs("single", [job(undefined, [])]));
+unavailable({ ...both, id: "legacy", sarifScopeVersion: undefined }, both);
+unavailable(both, { ...both, id: "legacy", sarifScopeVersion: undefined });
+const correlationGuid = "11111111-2222-3333-8888-aaaaaaaaaaaa";
+const firstBuild = jobs("first-build", [job("nightly/1", files, correlationGuid)]);
+const secondBuild = jobs("second-build", [job("nightly/2", files, correlationGuid.toUpperCase())]);
+assert.equal(secondBuild.coverageKey, firstBuild.coverageKey);
+unavailable(jobs("changed", [job("nightly/2", files, correlationGuid.replace("1111", "2222"))]), firstBuild);
+
+// The flat summary index drives assignment. A reordering must preserve each
+// occurrence's display reference and defect identity, and update the source
+// positions to point to that occurrence in the newly submitted document.
+const swapped = jobs("swapped", [backend, job("private-frontend/next", [...files].reverse())]);
+const matches = compareReports(swapped, both);
+assert.equal(matches.reason, null);
+assert.equal(matches.items.length, 2);
+assert.notEqual(matches.items[0].occurrence, matches.items[1].occurrence);
+for (const item of matches.items) {
+  const prior = both.findings[1 - item.index];
+  assert.equal(item.change, "recurring");
+  assert.match(item.occurrence, /^[a-f0-9]{12}$/);
+  assert.equal(item.occurrence, prior.occurrence);
+  assert.equal(item.fingerprint, prior.fingerprint);
+  assert.equal(item.sourceRun, 2);
+  assert.equal(item.sourceResult, item.index + 1);
+  assert(!item.fingerprint.includes(item.occurrence));
+}
+const elsewhere = jobs("foreign", [frontend, backend], identify("workspace-2"));
+assert.notEqual(elsewhere.findings[0].occurrence, both.findings[0].occurrence);
+const oneLeft = jobs("one-left", [job("private-frontend/", [files[1]]), backend]);
+const evidence = evidenceSnapshot("demo", [], oneLeft, both);
+assert.deepEqual(evidence.findings.map(f => [f.id, f.change, f.occurrence, f.sourceRun, f.sourceResult]), [
+  ["A123", "recurring", both.findings[1].occurrence, 1, 1],
+  ["A123", "resolved", both.findings[0].occurrence, 1, 1],
+]);
+const evidenceRows = csvRows(evidenceCsv(evidence)).filter(r => r[0] === "Finding");
+assert.deepEqual(evidenceRows.map(r => [r[1], ...r.slice(-4)]), [
+  ["one-left", both.findings[1].occurrence, "1", "1", ""], ["both", both.findings[0].occurrence, "1", "1", ""],
+]);
+const untouched = evidenceSnapshot("demo", [], both);
+assert.equal(new Set(untouched.findings.map(f => f.occurrence)).size, 2);
+assert.doesNotMatch(JSON.stringify([both, firstBuild, untouched]) + evidenceCsv(evidence), /private-|11111111-2222|fixture-do-not-export/);
+assert.doesNotMatch(JSON.stringify(untouched) + evidenceCsv(untouched), /fingerprint|coverageKey|[a-f0-9]{64}/);
+const priorExport = evidenceSnapshot("demo", [], { ...both, sarifScopeVersion: undefined,
+  findings: both.findings.map(({ id, severity, fingerprint }) => ({ id, severity, fingerprint })) });
+assert.deepEqual(priorExport.findings.map(f => f.reportItem), [1, 2]);
+assert.deepEqual(csvRows(evidenceCsv(priorExport)).filter(r => r[0] === "Finding").map(r => r.slice(-4)),
+  [["", "", "", "1"], ["", "", "", "2"]]);
+
 // A plugin can affect fewer hosts while the set of assessed hosts stays the same.
 const hostA = ["private-host-a", [[101, 4], [102, 1]]];
 const hostB = ["private-host-b", [[101, 2]]];

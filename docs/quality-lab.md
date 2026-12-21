@@ -106,13 +106,19 @@ Review **Check preview**, enter an **Assessment name** and select **Run assessme
 
 ### Review changes
 
-In **Findings**, choose a report and an earlier baseline under **Compare with**. Use the same name and format across builds of one project and branch. For example, keep `Checkout main dependencies` separate from `Payments main dependencies`. Select a bar in the severity chart to review that build. The notification bell links to recent reports that failed their threshold.
+In **Findings**, choose a report and an earlier baseline under **Compare with**. Choosing a baseline keeps both reports selected during refreshes, even if one leaves the latest 20 imports. If the baseline becomes unavailable, retry the lookup or choose another comparison before exporting evidence.
+
+Use the same name and format across builds of one project and branch. For example, keep `Checkout main dependencies` separate from `Payments main dependencies`. Select a bar in the severity chart to review that build. The notification bell links to recent reports that failed their threshold.
 
 - **New** findings appear only in the selected report.
 - **Recurring** findings appear in both reports. Check for changes in severity.
 - **Resolved** means the finding is absent from the selected report. Confirm that the analysis covered the same scope before closing a defect.
 
 TestImprint compares packages for npm audit, tool/rule/primary-location identities for location-bearing SARIF results, tool/rule pairs for SARIF results without a physical location, plugin IDs for Nessus and endpoint-specific TLS findings for native network scans. When supplied, a SARIF scan-scope digest also participates in comparison coverage. A Nessus comparison requires the same set of hosts. Native scan comparisons require the same approved target configuration and complete observations. Confirm that the original scans used equivalent policies.
+
+Starting with RC9, SARIF comparisons also account for which jobs contributed results. Use consistent job categories across builds. If jobs disappear or the report cannot distinguish repeated jobs, TestImprint skips the comparison. Older SARIF imports remain visible. Import a fresh baseline for comparisons. RC8 reports already attached to releases remain eligible under their original thresholds.
+
+For new SARIF imports, the finding list and JSON and CSV exports include a workspace-specific occurrence reference. Use the run and result numbers to look up that occurrence in the original report. Both numbers start at 1. The display reference stays the same when results are reordered. Earlier imports show a report item number that applies only within the saved summary. Files and source text stay out of the export.
 
 Response assessments compare rules. Reuse the same HAR profile and set of request types, methods, origins and paths. Query strings and repeated requests do not affect HAR comparison scope. Test runs must match on flow, definition, starting origin and path, checks, and observed responses. The runner records a digest of response types, methods, API step IDs, origins and paths including repetitions. It excludes query values, fragments, credentials, headers and bodies. A skipped branch or changed path starts a different comparison. Older runs without this digest remain viewable but cannot establish a resolution. TestImprint skips comparisons when coverage changes, either summary is incomplete or stable identifiers are missing. The threshold still uses the full report counts.
 

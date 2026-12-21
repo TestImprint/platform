@@ -9,11 +9,13 @@ type Severity = typeof severities[number];
 type Finding = {
   id: string; severity: Severity; fingerprint?: string; affectedHosts?: number; failedResponses?: number;
   cves?: string[]; cvesTruncated?: boolean;
+  occurrence?: string; sourceRun?: number; sourceResult?: number;
 };
 type Fingerprint = (...parts: string[]) => string;
 export type SecurityReportSummary = {
   format: SecurityReportFormat;
   sarifParserVersion?: typeof SARIF_PARSER_VERSION;
+  sarifScopeVersion?: 1;
   runScopeVersion?: 1;
   total: number;
   counts: Record<Severity, number>;
@@ -273,12 +275,25 @@ function sarifRuleCoverage(rules: Row[], invocations: RuleOverrides[]) {
   return [covered.sort(byRule), invocations.map(overrides => [...overrides].sort(byRule))];
 }
 
-function sarifFindings(report: Row, coverage: Set<string>, identify?: Fingerprint): Finding[] {
+// SARIF §3.17.3 identifies the category by everything before the final
+// slash. A different build in that category should still be comparable.
+function sarifJob(run: Row, runIdentity: string) {
+  const details = run.automationDetails === undefined ? {} : object(run.automationDetails);
+  const id = details.id === undefined ? "" : details.id;
+  if (typeof id !== "string") invalid("Invalid SARIF automation ID.");
+  const correlation = details.correlationGuid === undefined ? null : identifier(details.correlationGuid).toLowerCase();
+  // A standalone ID without a correlation GUID can only match itself.
+  const category = id.includes("/") ? id.slice(0, id.lastIndexOf("/") + 1) : correlation ? "" : id;
+  return JSON.stringify([runIdentity, category, correlation]);
+}
+
+function sarifFindings(report: Row, identify?: Fingerprint) {
   const runs = array(report.runs, 100);
   if (report.version !== "2.1.0" || !runs.length || report.error !== undefined) invalid("Provide a complete SARIF 2.1.0 report.");
   const findings = new Map<string, Finding>();
+  const jobs = new Set<string>();
   let entries = 0;
-  for (const raw of runs) {
+  for (const [runIndex, raw] of runs.entries()) {
     const run = object(raw);
     if (run.externalPropertyFileReferences !== undefined) invalid("External SARIF files are not supported.");
     const driver = object(object(run.tool).driver);
@@ -295,12 +310,14 @@ function sarifFindings(report: Row, coverage: Set<string>, identify?: Fingerprin
     const runIdentity = createHash("sha256")
       .update(JSON.stringify([tool, sarifVersion(driver), sarifScope(run), sarifRuleCoverage(rules, invocations)]))
       .digest("hex");
-    coverage.add(runIdentity);
+    // Keep the RC8 occurrence identity used for defect links. Category
+    // membership affects whether two reports cover the same jobs.
+    jobs.add(sarifJob(run, runIdentity));
     const results = array(run.results);
     entries += results.length + rules.length;
     if (entries > maxEntries) invalid("Too many SARIF results or rules.");
     const hasBaseline = results.length > 0 && object(results[0]).baselineState !== undefined;
-    for (const entry of results) {
+    for (const [resultIndex, entry] of results.entries()) {
       const result = object(entry);
       const state = result.baselineState;
       if ((state !== undefined) !== hasBaseline ||
@@ -319,12 +336,20 @@ function sarifFindings(report: Row, coverage: Set<string>, identify?: Fingerprin
       const existing = findings.get(key);
       if (!existing) findings.set(key, {
         id: label("sarif", id, findings.size + 1), severity,
+        sourceRun: runIndex + 1, sourceResult: resultIndex + 1,
         ...(identify && { fingerprint: identify(...identity) }),
       });
-      else if (severities.indexOf(severity) < severities.indexOf(existing.severity)) existing.severity = severity;
+      else if (severities.indexOf(severity) < severities.indexOf(existing.severity)) {
+        existing.severity = severity;
+        existing.sourceRun = runIndex + 1;
+        existing.sourceResult = resultIndex + 1;
+      }
     }
   }
-  return [...findings.values()];
+  // A repeated identity can mean two indistinguishable jobs or a duplicate
+  // submission. Preserve deduplicated counts but decline comparisons.
+  const coverageKey = jobs.size === runs.length ? identify?.("coverage-v4", "sarif", ...[...jobs].sort()) : undefined;
+  return { rows: [...findings.values()], coverageKey };
 }
 
 export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, identify?: Fingerprint): SecurityReportSummary {
@@ -341,21 +366,27 @@ export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, 
       ...(cves && { cves }), ...(cvesTruncated && { cvesTruncated }),
       ...(identify && coverageKey && { fingerprint: identify(format, coverageKey, pluginId) }),
     }));
-  } else {
-    const report = reportObject(raw);
-    const sarifCoverage = new Set<string>();
-    rows = format === "npm-audit" ? npmFindings(report, identify)
-      : format === "sarif" ? sarifFindings(report, sarifCoverage, identify) : invalid();
-    coverageKey = format === "sarif"
-      ? identify?.("coverage-v3", format, ...[...sarifCoverage].sort())
-      : identify?.("coverage-v1", format);
-  }
+  } else if (format === "sarif") {
+    ({ rows, coverageKey } = sarifFindings(reportObject(raw), identify));
+  } else if (format === "npm-audit") {
+    rows = npmFindings(reportObject(raw), identify);
+    coverageKey = identify?.("coverage-v1", format);
+  } else invalid();
   const counts = emptyCounts();
   for (const { severity } of rows) counts[severity]++;
   rows.sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
+  const findings = rows.slice(0, displayLimit);
+  if (format === "sarif" && identify) {
+    // Derive a separate display code. Never show a piece of the internal
+    // fingerprint or rely on tool output order to identify a recurrence.
+    for (const finding of findings) {
+      if (finding.fingerprint) finding.occurrence = identify("sarif-occurrence-v1", finding.fingerprint).slice(0, 12);
+    }
+  }
   return {
-    format, total: rows.length, counts, findings: rows.slice(0, displayLimit), truncated: rows.length > displayLimit,
+    format, total: rows.length, counts, findings, truncated: rows.length > displayLimit,
     ...(format === "sarif" && { sarifParserVersion: SARIF_PARSER_VERSION }),
+    ...(format === "sarif" && coverageKey && { sarifScopeVersion: 1 as const }),
     ...(coverageKey && { coverageKey }), ...(hostCount !== undefined && { hostCount }),
   };
 }

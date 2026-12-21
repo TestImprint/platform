@@ -74,6 +74,7 @@ async function importDestination(tx: Prisma.TransactionClient, workspaceId: stri
 
 export async function ingestReport(workspaceId: string, userId: string, input: NormalizedReport) {
   if (!REPORT_FRAMEWORKS.has(input.framework)) throw new HTTPException(400, { message: "Unsupported report framework." });
+  if (!input.results.length) throw new HTTPException(400, { message: "A report must contain at least one test result." });
   if (new Set(input.results.map((test) => test.testId)).size !== input.results.length) throw new HTTPException(400, { message: "Each result must have a unique test ID within a report." });
   if (input.results.reduce((sum, test) => sum + Math.max(1, test.steps?.length ?? 0), 0) > 20_000) throw new HTTPException(400, { message: "A report may contain at most 20000 steps." });
   const contentHash = createHash("sha256").update(stableJson(input)).digest("hex");

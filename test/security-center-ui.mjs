@@ -42,6 +42,11 @@ await withHostedAuth("production", async ({ prisma }) => {
     await page.context().addCookies([{ name: "session", value: await createSessionToken(owner.id, workspace.id), url: origin }]);
     const main = page.getByRole("main");
     const button = name => main.getByRole("button", { name, exact: typeof name === "string" });
+    async function downloadEvidence(ext) {
+      const download = page.waitForEvent("download");
+      await button("Export " + ext.toUpperCase()).click();
+      return readFile(await (await download).path(), "utf8");
+    }
     async function capture(name) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       if (output) {
@@ -123,9 +128,7 @@ await withHostedAuth("production", async ({ prisma }) => {
     await button("Evidence").click();
     await expect(main.getByText("Security evidence", { exact: true })).toBeVisible();
     for (const ext of ["json", "csv"]) {
-      const download = page.waitForEvent("download");
-      await button("Export " + ext.toUpperCase()).click();
-      const raw = await readFile(await (await download).path(), "utf8");
+      const raw = await downloadEvidence(ext);
       expect(raw).toContain("demo-parser");
       expect(raw).not.toMatch(/redacted-private-fixture|fingerprint|qa@example/);
       if (ext === "json") expect(JSON.parse(raw).findings).toHaveLength(7);
@@ -233,6 +236,86 @@ await withHostedAuth("production", async ({ prisma }) => {
     await expect(dialog.getByRole("link", { name: "View on NVD" })).toHaveAttribute("href", "https://nvd.nist.gov/vuln/detail/CVE-2024-1234");
     await expect(dialog.getByRole("link", { name: "View KEV source" })).toHaveAttribute("href", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog");
     expect(advisoryRequests).toBe(1);
+
+    // Two locations for the same rule need separate assignment targets even
+    // when their labels and severity match. A reordered import retains the link.
+    const endpoint = origin + "/api/quality/security-reports";
+    async function importLocations(files) {
+      const response = await page.request.post(endpoint, { data: {
+        format: "sarif", name: "Location references", report: { version: "2.1.0", runs: [{
+          tool: { driver: { name: "Fixture" } },
+          results: files.map(uri => ({ ruleId: "A123", level: "error", message: { text: "Demo" },
+            locations: [{ physicalLocation: { artifactLocation: { uri } } }] })),
+        }] },
+      } });
+      expect(response.status()).toBe(201);
+      const report = await response.json();
+      await page.goto(origin + "/dashboard/security?report=" + report.id);
+      await expect(reportPicker).toHaveValue(report.id);
+      return report.findings;
+    }
+    const files = ["redacted-one.ts", "redacted-two.ts"];
+    const locations = await importLocations(files);
+    const ref = locations[1].occurrence;
+    expect(ref).toMatch(/^[a-f0-9]{12}$/);
+    expect(ref).not.toBe(locations[0].occurrence);
+    await main.getByLabel("Filter findings").fill(ref);
+    await expect(main.getByText("Ref " + ref + " · Run 1, result 2")).toBeVisible();
+    await button("Create defect").click();
+    await dialog.getByLabel("Assignee").selectOption(owner.id);
+    await dialog.getByRole("button", { name: "Assign defect" }).click();
+    await expect(button(/Open · Alex Chen/)).toBeVisible();
+    const reordered = await importLocations(files.reverse());
+    expect(reordered[0].occurrence).toBe(ref);
+    await main.getByLabel("Filter findings").fill(ref);
+    await expect(main.getByText("Ref " + ref + " · Run 1, result 1")).toBeVisible();
+    await expect(button(/Open · Alex Chen/)).toBeVisible();
+    await expect(button("Create defect")).toHaveCount(0);
+
+    // Select the oldest of 20 reports. A new import moves only the baseline
+    // outside the recent page. Both export formats must keep the chosen pair.
+    const ids = [];
+    async function addBuild(n) {
+      const response = await page.request.post(endpoint, { data: {
+        format: "npm-audit", name: "Build history", commitSha: n.toString(16).padStart(8, "0"),
+        report: fixture(n === 1 ? { example: "high" } : {}),
+      } });
+      expect(response.status()).toBe(201);
+      ids[n] = (await response.json()).id;
+    }
+    for (let n = 1; n <= 20; n++) await addBuild(n);
+    await page.clock.install();
+    await page.goto(origin + "/dashboard/security");
+    const baseline = main.getByLabel("Compare with");
+    await expect(reportPicker).toHaveValue(ids[20]);
+    await expect(baseline).toHaveValue(ids[19]);
+    await baseline.selectOption(ids[1]);
+    await expect(button(/^Resolved 1$/i)).toBeVisible();
+    await addBuild(21);
+    const baselineUrl = endpoint + "?report=" + ids[1];
+    await Promise.all([page.waitForResponse(baselineUrl), page.clock.fastForward(31_000)]);
+    await expect(reportPicker).toHaveValue(ids[20]);
+    await expect(baseline).toHaveValue(ids[1]);
+    await expect(button(/^Resolved 1$/i)).toBeVisible();
+    await button("Evidence").click();
+    const evidence = JSON.parse(await downloadEvidence("json"));
+    expect(evidence.report.id).toBe(ids[20]);
+    expect(evidence.baseline.id).toBe(ids[1]);
+    expect(evidence.findings.map(f => f.change)).toEqual(["resolved"]);
+    const csv = await downloadEvidence("csv");
+    expect(csv).toContain('"Report","' + ids[20] + '"');
+    expect(csv).toContain('"Baseline","' + ids[1] + '"');
+
+    // A failed refresh must also hide cached exports until the selection changes.
+    await page.route(baselineUrl, route => route.fulfill({ status: 404, json: { error: "Unavailable" } }));
+    await page.clock.fastForward(31_000);
+    await expect(main.getByText(/The selected baseline is unavailable/)).toBeVisible();
+    await expect(button(/^Export (CSV|JSON)$/)).toHaveCount(0);
+    await button("Findings").click();
+    await expect(baseline).toHaveValue("");
+    await reportPicker.selectOption(ids[21]);
+    await expect(baseline).toHaveValue(ids[20]);
+    await page.unroute(baselineUrl);
 
     // The latest incomplete report must not hide an older usable baseline or imply a drop in findings.
     const summary = {

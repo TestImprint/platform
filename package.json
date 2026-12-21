@@ -1,6 +1,6 @@
 {
   "name": "testimprint",
-  "version": "1.0.0-rc.8",
+  "version": "1.0.0-rc.9",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -55,7 +55,7 @@
     "test:sso": "node --import tsx test/sso.mjs",
     "test:dev-watch": "node test/dev-watch.mjs",
     "test:qualification": "node test/qualification-evidence.mjs",
-    "test:release-contract": "node test/release-contract.mjs",
+    "test:release-contract": "node test/release-contract.mjs && node --test packages/testimprint-playwright/test/reporter.test.mjs",
     "test:clean": "node test/clean.mjs",
     "test:quality": "node --import tsx test/quality-platform.mjs && npm run test:security-policy",
     "test:security-policy": "node --import tsx test/security-policy.mjs && node --import tsx test/security-har.mjs && node --import tsx test/security-reports.mjs && node --import tsx test/security-assessment.mjs && node test/security-report-cli.mjs && node --import tsx test/security-source-scan.mjs && npm run test:security-sbom && npm run test:security-center && npm run test:security-network",

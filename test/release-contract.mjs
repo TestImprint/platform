@@ -23,6 +23,7 @@ const good = { status: "passed", terminal: true, reasons: [], rootRunId: "run1",
   attempt: 1, attempts: 1, quarantined: false };
 const run = { id: "run1", status: "passed", attempt: 1, retryOfId: null, qualityVerdict: good };
 const retried = { ...good, attempt: 2, attempts: 2, effectiveRunId: "run2" };
+const retryRoot = { ...run, status: "failed", maxAttempts: 2, qualityVerdict: retried };
 const contradictory = { ...run, qualityVerdict: { ...good, reasons: ["security_policy_failed"] } };
 const suite = { suiteId: "smoke", runs: [{ id: "run1", flowId: "flow1" }] };
 const receipt = { reportId: "build1", imported: 1, runs: [{ id: "run1" }] };
@@ -49,6 +50,11 @@ for (const invalid of [
   { ...run, qualityVerdict: { ...retried, rootRunId: "other" } },
   { ...run, qualityVerdict: { ...retried, effectiveRunId: "run1" } },
   { ...run, qualityVerdict: { ...retried, attempt: 1 } },
+  { ...retryRoot, maxAttempts: 1 },
+  { ...retryRoot, maxAttempts: "2" },
+  { ...retryRoot, maxAttempts: 2.5 },
+  { ...run, maxAttempts: 0 },
+  { ...run, attempt: 3, maxAttempts: 2, qualityVerdict: { ...good, attempt: 3 } },
   { ...run, attempt: 2, retryOfId: "wrong", qualityVerdict: { ...retried, rootRunId: "original",
     attempt: 3, attempts: 3 } },
   { ...run, status: "failed" },
@@ -61,7 +67,9 @@ for (const invalid of [
 for (const valid of [
   run,
   { ...run, qualityVerdict: { ...good, status: "failed", reasons: ["security_policy_failed"] } },
-  { ...run, status: "failed", qualityVerdict: retried },
+  retryRoot,
+  { ...run, maxAttempts: 1 },
+  { ...run, attempt: 3, maxAttempts: 3, qualityVerdict: { ...good, attempt: 3 } },
   { ...run, id: "run2", retryOfId: "run1", attempt: 2, qualityVerdict: retried },
   { id: "run2", status: "passed", attempt: 2, qualityVerdict: retried },
   { ...run, id: "run2", retryOfId: "run1", attempt: 2, status: "failed",
@@ -107,7 +115,9 @@ try {
   await cli(args);
   currentRun = contradictory;
   await assert.rejects(cli(args), /Invalid quality verdict/);
-  currentRun = { ...run, status: "failed", qualityVerdict: retried };
+  currentRun = { ...retryRoot, maxAttempts: 1 };
+  await assert.rejects(cli(["runs", "watch", "run1"]), /Invalid quality verdict/);
+  currentRun = retryRoot;
   await cli(args);
   launch = { ...suite, runs: [] };
   await assert.rejects(cli(args), /Suite dispatch/);

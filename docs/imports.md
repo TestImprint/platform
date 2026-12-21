@@ -126,7 +126,7 @@ CLI flags override the corresponding fields in the JSON, useful for tagging envi
 
 - **Maximum 1000 results per request** - paginate by calling the endpoint multiple times if you need more.
 - **Test status mapping** - `skipped` remains skipped and does not satisfy a passing release gate. `timedOut` becomes failed. Passed, failed, and error outcomes remain distinct.
-- **Empty results array** is rejected with 400 - pass at least one test result.
+- **Empty reports** return HTTP 400 for an empty JSON results array or a JUnit file without test cases. No suite or report is saved. You can retry a corrected submission with the same report ID.
 - **`steps` is optional** - if absent, no step results are created for passing tests; failing tests get a synthetic single step with the error message so the run page isn't empty.
 
 ## API

@@ -286,7 +286,7 @@ qualityRoutes.get("/security-reports", requireAuth, async c => {
   return c.json({ threshold, reports: rows.map(({ data, ...row }) => {
     const summary = JSON.parse(data) as SecurityReportSummary;
     if ((summary.format === "run-checks" && summary.runScopeVersion !== 1) ||
-        (summary.format === "sarif" && summary.sarifParserVersion !== SARIF_PARSER_VERSION)) {
+        (summary.format === "sarif" && (summary.sarifParserVersion !== SARIF_PARSER_VERSION || summary.sarifScopeVersion !== 1))) {
       delete summary.coverageKey;
     }
     return { ...summary, ...row };

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TestImprint API
-  version: 1.0.0-rc.8
+  version: 1.0.0-rc.9
   description: |
     REST API for TestImprint. Powers the dashboard, the `@testimprint-dev/cli` tool, and any
     custom integrations.
@@ -13946,6 +13946,7 @@ components:
         total: { type: integer, minimum: 0 }
         hostCount: { type: integer, minimum: 1, description: Number of distinct hosts in a Nessus report or approved endpoints in a native network scan. }
         sarifParserVersion: { type: integer, description: Version of the SARIF interpretation used for release eligibility. }
+        sarifScopeVersion: { type: integer, description: Version of the SARIF job coverage used for report comparisons. }
         runScopeVersion: { type: integer, description: Version of the observed response comparison scope. }
         coverageComplete: { type: boolean, description: False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. }
         assessment:
@@ -13981,6 +13982,9 @@ components:
               severity: { type: string, enum: [critical, high, moderate, low, info] }
               affectedHosts: { type: integer, minimum: 1, description: Distinct hosts for this Nessus plugin. }
               failedResponses: { type: integer, minimum: 1, description: Responses that failed this assessment rule. }
+              occurrence: { type: string, pattern: '^[a-f0-9]{12}$', description: Workspace-specific SARIF reference stable across result reordering. }
+              sourceRun: { type: integer, minimum: 1, description: One-based run number in the original SARIF file. }
+              sourceResult: { type: integer, minimum: 1, description: One-based result number within the source run for the highest reported severity. }
               cves: { type: array, maxItems: 20, items: { type: string, pattern: '^CVE-[0-9]{4}-[0-9]{4,}$' }, description: Exact CVE IDs supplied in Nessus plugin data. }
               cvesTruncated: { type: boolean, description: The Nessus plugin supplied more than 20 distinct CVE IDs. }
               fingerprint:

@@ -168,7 +168,11 @@ function allowRequest(workspaceId: string): number | null {
   const prior = (workspaceRequests.get(workspaceId) ?? []).filter(time => time > now - WINDOW_MS);
   globalRequests = globalRequests.filter(time => time > now - WINDOW_MS);
   if (prior.length >= WORKSPACE_REQUEST_LIMIT || globalRequests.length >= GLOBAL_REQUEST_LIMIT) {
-    return Math.max(1, Math.ceil(((prior.length >= WORKSPACE_REQUEST_LIMIT ? prior[0] : globalRequests[0]) + WINDOW_MS - now) / 1000));
+    const retryAt = Math.max(
+      prior.length >= WORKSPACE_REQUEST_LIMIT ? prior[0] + WINDOW_MS : now,
+      globalRequests.length >= GLOBAL_REQUEST_LIMIT ? globalRequests[0] + WINDOW_MS : now,
+    );
+    return Math.max(1, Math.ceil((retryAt - now) / 1000));
   }
   prior.push(now);
   globalRequests.push(now);
@@ -229,6 +233,9 @@ async function cachedOsv(workspaceId: string, purl: string): Promise<Omit<SbomAd
   inFlight.set(cacheKey, request);
   try {
     const value = await request;
+    // Local throttles have no provider response to cache. Recalculate the
+    // remaining delay from the live request window on every retry.
+    if (value.status === "rate_limited" && value.retryAfterSeconds !== undefined) return value;
     cache.set(cacheKey, { value, until: Date.now() + (value.status === "available" ? CACHE_SUCCESS_MS : CACHE_FAILURE_MS) });
     while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
     return value;

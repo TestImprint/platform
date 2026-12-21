@@ -64,7 +64,7 @@ const fixture = sarif([
 const sarifSummary = parse(fixture);
 assert.deepEqual(sarifSummary.counts, { critical: 1, high: 1, moderate: 0, low: 3, info: 1 });
 assert.equal(sarifSummary.total, 6);
-assert.deepEqual(sarifSummary.findings[1], { id: "CWE-79", severity: "high" });
+assert.deepEqual(sarifSummary.findings[1], { id: "CWE-79", severity: "high", sourceRun: 1, sourceResult: 2 });
 assert.doesNotMatch(JSON.stringify(sarifSummary), absent);
 assert.equal(parse({ ...fixture, runs: [...fixture.runs, ...fixture.runs] }).total, 6);
 assert.equal(parse(sarif([{ ruleId: "CWE-79", message }])).counts.moderate, 1);
@@ -154,6 +154,8 @@ const at = (artifactLocation, startLine = 5) => ({ ...result,
 const located = results => combined([{ ...runA, artifacts, results }]);
 const indexed = located([at({ index: 0 }), at({ index: 1 }), at({ index: 1 }, 8)]);
 assert.equal(indexed.total, 3);
+assert.equal(indexed.sarifScopeVersion, 1);
+assert.equal(new Set(indexed.findings.map(f => f.occurrence)).size, 3);
 assert.doesNotMatch(JSON.stringify(indexed), absent);
 const inline = artifacts.map(({ location: { uri, uriBaseId } }) => ({ uri, uriBaseId }));
 assert.deepEqual(indexed, combined([{ ...runA, results: [at(inline[0]), at(inline[1]), at(inline[1], 8)] }]));
@@ -168,6 +170,21 @@ for (const entry of [{}, { location: {} }, { location: { index: 1, uri: "a.ts" }
   rejected(parse, sarif([at({ index: 0 })], { artifacts: [entry] }));
 }
 assert.equal(combined([runA, runA]).total, 1, "duplicate runs with identical coverage merge");
+const repeated = combined([runA, runA]);
+assert.equal(repeated.coverageKey, undefined, "repeated indistinguishable jobs cannot establish comparison scope");
+assert.equal(repeated.sarifScopeVersion, undefined);
+assert.equal(repeated.sarifParserVersion, 2, "comparison eligibility must not change release eligibility");
+const higher = combined([
+  { ...runA, results: [{ ...sameLocation, level: "note" }] },
+  { ...runA, results: [{ ...result, kind: "pass", level: "none" }, sameLocation, sameLocation] },
+]);
+assert.equal(higher.total, 1);
+assert.equal(higher.findings[0].severity, "high");
+assert.equal(higher.findings[0].sourceRun, 2);
+assert.equal(higher.findings[0].sourceResult, 2, "link to the first result at the highest severity");
+for (const automationDetails of [null, "job", { id: [] }, { id: null }, { correlationGuid: false }]) {
+  rejected(parse, sarif([], { automationDetails }));
+}
 for (const other of [runB, runNewVersion]) {
   const rows = combined([runA, other]);
   assert.equal(rows.total, 2, "distinct run coverage retains both occurrences");

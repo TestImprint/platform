@@ -174,9 +174,23 @@ await withHostedAuth("test", async ({ prisma }) => {
   await patch({ status: "active" }, 403, ci);
   await patch({ status: "active" });
 
-  // A missing or corrupted pinned record fails closed, even after reopening.
+  // RC8 pins still have valid threshold counts. Their job scope was not
+  // recorded, so an upgrade must withhold them from comparison only.
   const where = { id: passed.id };
   const saved = await prisma.labRecord.findUniqueOrThrow({ where });
+  const previous = JSON.parse(saved.data);
+  assert.equal(previous.sarifScopeVersion, 1);
+  assert.ok(previous.coverageKey);
+  delete previous.sarifScopeVersion;
+  await prisma.labRecord.update({ where, data: { data: JSON.stringify(previous) } });
+  assert.equal((await get()).securityGate.status, "passed");
+  const list = await call("quality/security-reports?report=" + passed.id, "GET");
+  const legacy = list.reports.find(item => item.id === passed.id);
+  assert.equal(legacy.sarifParserVersion, 2);
+  assert.equal(legacy.coverageKey, undefined);
+  assert.ok(list.reports.find(item => item.id === failed.id).coverageKey);
+
+  // A missing or corrupted pinned record fails closed, even after reopening.
   for (const [data, expected] of [
     ["{", "invalid"],
     [JSON.stringify({ ...JSON.parse(saved.data), sarifParserVersion: undefined }), "invalid"],

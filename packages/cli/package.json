@@ -1,6 +1,6 @@
 {
   "name": "@testimprint/cli",
-  "version": "1.0.0-rc.8",
+  "version": "1.0.0-rc.9",
   "description": "TestImprint command-line interface - manage flows, suites, runs, environments, and import test results from CI.",
   "license": "MIT",
   "type": "module",

@@ -50,8 +50,9 @@ export default function Findings({ report, workspaceId, history, comparison, sel
   const [severity, setSeverity] = useState("");
   const [search, setSearch] = useState("");
   const { items, reason } = comparison;
+  const query = search.trim().toLowerCase();
   const visible = items.filter(f => (filter === "all" || f.change === filter) && (!severity || f.severity === severity) &&
-    f.id.toLowerCase().includes(search.trim().toLowerCase()));
+    (f.id.toLowerCase().includes(query) || f.occurrence?.includes(query)));
   const verdict = { reported: "Report only", failed: "Threshold failed", passed: "Threshold passed" };
   return <>
     <section aria-label="Report summary" className="sc-panel sc-overview">
@@ -84,7 +85,9 @@ export default function Findings({ report, workspaceId, history, comparison, sel
           {key} <b>{key !== "all" && reason ? "–" : items.filter(f => key === "all" || f.change === key).length}</b>
         </button>)}</div>
         <div className="sc-actions">
-          <input className="sc-field" aria-label="Filter findings" type="search" placeholder="Filter by identifier" value={search} onChange={e => setSearch(e.target.value)} />
+          <input className="sc-field" aria-label="Filter findings" type="search"
+            placeholder={report.format === "sarif" ? "Identifier or reference" : "Filter by identifier"}
+            value={search} onChange={e => setSearch(e.target.value)} />
           <select className="sc-field" aria-label="Filter by severity" value={severity} onChange={e => setSeverity(e.target.value)}>
             <option value="">All severities</option>{levels.map(l => <option key={l} value={l}>{l}</option>)}
           </select>
@@ -101,6 +104,10 @@ export default function Findings({ report, workspaceId, history, comparison, sel
             {f.previous && f.previous !== f.severity && <small>was {f.previous}</small>}</span>
           <div>
             <code>{f.id}</code>
+            {report.format === "sarif" && <small className="mt-0.5 block text-[var(--sc-muted)]">
+              {f.occurrence ? <>Ref {f.occurrence} · Run {f.sourceRun}, result {f.sourceResult}</> : <>Report item {f.index + 1}</>}
+              {f.change === "resolved" && " in baseline"}
+            </small>}
             {f.affectedHosts !== undefined && <small className="mt-0.5 block text-[var(--sc-muted)]">
               {f.affectedHosts} affected {f.affectedHosts === 1 ? "host" : "hosts"}{f.change === "resolved" && " in baseline"}
             </small>}

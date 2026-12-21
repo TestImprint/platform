@@ -57,14 +57,23 @@ if (!isHosted()) {
   if (process.env.TESTIMPRINT_UPDATE_DIR) (server as Server).requestTimeout = 2 * 60 * 60 * 1000;
   attachCloudRecorder(server as Server);
   attachElementPicker(server as Server);
-  startRunQueueWorker();
-  startQualityLabWorker();
-  startSecurityScanScheduler();
-  startDataStreamWorker();
 }
-startSuiteScheduler();
-startHealthWatchdog();
-startArtifactRetention();
+
+// A restored copy can already contain overdue work. Decide before starting
+// any timers, including workers that poll immediately on startup.
+if (!isHosted() && process.env.TESTIMPRINT_RESTORE_MODE === "1") {
+  console.log("[server] Restore rehearsal mode active. Background workers and schedulers are disabled.");
+} else {
+  if (!isHosted()) {
+    startRunQueueWorker();
+    startQualityLabWorker();
+    startSecurityScanScheduler();
+    startDataStreamWorker();
+  }
+  startSuiteScheduler();
+  startHealthWatchdog();
+  startArtifactRetention();
+}
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {

@@ -1,6 +1,6 @@
 {
   "name": "testimprint-playwright",
-  "version": "1.0.0-rc.8",
+  "version": "1.0.0-rc.9",
   "description": "Report Playwright test outcomes, retries and diagnostic steps to TestImprint.",
   "license": "MIT",
   "type": "module",

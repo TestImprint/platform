@@ -11,7 +11,7 @@ import { requireAuth, type AppEnv } from "../middleware";
 import { requireWorkspacePermission } from "../authorization";
 import { readJsonObject } from "../validation";
 import { safeJson } from "../quality-intelligence";
-import { getQualityVerdict } from "../quality-verdict";
+import { getQualityVerdictForRun } from "../quality-verdict";
 import { parseRunHistoryFilters } from "../../lib/run-history";
 import { getRunContext, getRunHistory } from "../run-history";
 
@@ -129,7 +129,7 @@ runRoutes.get("/:id", requireAuth, async (c) => {
 
   if (!run) return c.json({ error: "Not found" }, 404);
 
-  const qualityVerdict = await getQualityVerdict(workspaceId, id);
+  const qualityVerdict = await getQualityVerdictForRun(run);
   const storedMetadata = previousNamespace()
     ? safeJson<Partial<NormalizedReportTest> | null>(run.importMetadata, null)
     : null;

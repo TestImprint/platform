@@ -22,7 +22,7 @@ try {
   const inputs = [
     "package.json", "package-lock.json", "prisma/schema.prisma", "prisma/migrations/init/migration.sql",
     "index.html", "tsconfig.json", "vite.config.ts", "postcss.config.mjs",
-    "Dockerfile", ".dockerignore", "docker-entrypoint.sh", "scripts/automation-snapshot.mjs",
+    "Dockerfile", ".dockerignore", "docker-entrypoint.sh", "docker-compose.yml", "scripts/automation-snapshot.mjs",
     "scripts/qualify-runtime.mjs", "scripts/qualification-identity.mjs", "scripts/qualification-evidence.mjs",
     "scripts/qualification-plan.mjs", "src/server/app.ts", "src/lib/flow.ts", "src/components/Projects.tsx",
     "src/workspace-theme.css", "src/routes/projects.tsx", "public/brand/logo.svg", "docs/openapi.yaml",

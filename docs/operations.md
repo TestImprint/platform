@@ -59,7 +59,7 @@ backup_dir="./backups/REPLACE_WITH_BACKUP_TIMESTAMP"
 test "$(git rev-parse HEAD)" = "$(cat "$backup_dir/revision")"
 export COMPOSE_PROJECT_NAME=testimprint-restore APP_PORT=3002
 export PUBLIC_APP_URL=http://localhost:3002
-export SUITE_SCHEDULER_DISABLED=1 RUN_QUEUE_WORKER_DISABLED=1
+export TESTIMPRINT_RESTORE_MODE=1
 docker compose build app
 for archive in data keys; do
   docker compose run --rm --no-deps -T --entrypoint tar app \
@@ -69,7 +69,9 @@ docker compose up -d --no-build --wait
 )
 ```
 
-This rehearsal disables scheduling and queue workers. Confirm `http://localhost:3002/readyz` is healthy. Sign in and inspect run history, artifacts and encrypted environment values. When finished, stop the rehearsal with `docker compose -p testimprint-restore down`. Retire the restored copies securely.
+Starting with RC9, `TESTIMPRINT_RESTORE_MODE=1` keeps the self-hosted API available without starting queue workers, schedulers, the health watchdog or artifact retention. Check the startup log for `Restore rehearsal mode active` and confirm `http://localhost:3002/readyz` is healthy. Sign in and inspect run history, artifacts and encrypted environment values. Migrations and interactive writes are still possible. Keep the copy isolated and avoid submitting work or connecting external workers. Use the same flag whenever you recreate the rehearsal container. When finished, stop it with `docker compose -p testimprint-restore down` and retire the restored copies securely. Leave the flag unset on the live instance.
+
+For an earlier revision that lacks this switch, keep the rehearsal offline and set the individual worker switches in the isolated copy's `.env` before startup. Set `SUITE_SCHEDULER_DISABLED`, `RUN_QUEUE_WORKER_DISABLED`, `SECURITY_SCAN_SCHEDULER_DISABLED`, `QUALITY_LAB_WORKER_DISABLED`, `DATA_STREAM_WORKER_DISABLED`, `HEALTH_TICK_DISABLED` and `ARTIFACT_RETENTION_DISABLED` to `1`. Check that the restored revision forwards each applicable switch to the app container.
 
 ## Upgrade and roll back
 

@@ -107,16 +107,25 @@ const verdictSelect = {
 
 /** Workspace scoping applies at every traversal, including ancestors. */
 export async function getQualityVerdict(workspaceId: string, runId: string): Promise<QualityVerdict | null> {
-  const initial = await prisma.run.findFirst({ where: { id: runId, workspaceId }, select: verdictSelect });
-  if (!initial) return null;
+  const initial = await prisma.run.findFirst({ where: { id: runId, workspaceId }, select: { ...verdictSelect, workspaceId: true } });
+  return initial ? getQualityVerdictForRun(initial) : null;
+}
+
+/** Reuse the detail row so a worker finishing mid-request cannot change its verdict. */
+export async function getQualityVerdictForRun(initial: VerdictRun & { workspaceId: string }): Promise<QualityVerdict | null> {
+  const { workspaceId } = initial;
   let root: VerdictRun = initial;
-  const seen = new Set([root.id]);
+  const lineage = new Map([[root.id, root]]);
   for (let depth = 0; root.retryOfId && depth < 20; depth++) {
     const parent: VerdictRun | null = await prisma.run.findFirst({ where: { id: root.retryOfId, workspaceId }, select: verdictSelect });
-    if (!parent || seen.has(parent.id)) break;
-    seen.add(parent.id);
+    if (!parent || lineage.has(parent.id)) break;
+    lineage.set(parent.id, parent);
     root = parent;
   }
+  // Finalization and retry creation commit together. An unfinished attempt has
+  // no children yet, even if the worker creates one after the detail read.
+  if (!initial.qualityFinalizedAt) return evaluateQualityVerdict([...lineage.values()]);
+
   const attempts: VerdictRun[] = [root];
   let frontier = [root.id];
   for (let depth = 0; frontier.length && depth < 20; depth++) {
@@ -125,8 +134,11 @@ export async function getQualityVerdict(workspaceId: string, runId: string): Pro
       orderBy: [{ attempt: "asc" }, { createdAt: "asc" }],
     });
     frontier = children.filter((run) => !attempts.some((known) => known.id === run.id)).map((run) => run.id);
-    attempts.push(...children.filter((run) => frontier.includes(run.id)));
+    for (const child of children) {
+      if (frontier.includes(child.id)) attempts.push(lineage.get(child.id) ?? child);
+    }
   }
+  if (!attempts.includes(initial)) return null;
   const policy = await prisma.qualityPolicy.findUnique({ where: { workspaceId } });
   return evaluateQualityVerdict(attempts, policy ?? {});
 }

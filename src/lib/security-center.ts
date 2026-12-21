@@ -1,5 +1,6 @@
 import type { SecurityReportSummary } from "./security-reports";
 import type { SecurityReport, VulnerabilityThreshold } from "./security-policy";
+import { SARIF_PARSER_VERSION } from "./security-formats";
 
 export const levels = ["critical", "high", "moderate", "low", "info"] as const;
 export type ImportedReport = SecurityReportSummary & {
@@ -22,6 +23,10 @@ export function sameSeries(report: ImportedReport, other: ImportedReport) {
 }
 
 export function complete(report: ImportedReport) {
+  // Older summaries can still satisfy pinned release requirements, but they
+  // cannot distinguish jobs that used the same driver and configuration.
+  if (report.format === "sarif" &&
+      (report.sarifParserVersion !== SARIF_PARSER_VERSION || report.sarifScopeVersion !== 1)) return false;
   return report.coverageComplete !== false && typeof report.coverageKey === "string" && /^[a-f0-9]{64}$/.test(report.coverageKey) && !report.truncated && report.findings.length === report.total &&
     report.findings.every(f => f.fingerprint && /^[a-f0-9]{64}$/.test(f.fingerprint)) &&
     new Set(report.findings.map(f => f.fingerprint)).size === report.total;
@@ -55,6 +60,19 @@ function cleanReport(report: ImportedReport) {
     ...(coverageComplete !== undefined && { coverageComplete }) };
 }
 
+type SarifReference = Pick<Finding, "occurrence" | "sourceRun" | "sourceResult"> & { reportItem?: number };
+
+function sarifReference({ occurrence, sourceRun, sourceResult, index }: Compared): SarifReference {
+  if (typeof occurrence === "string" && /^[a-f0-9]{12}$/.test(occurrence) &&
+      typeof sourceRun === "number" && Number.isInteger(sourceRun) && sourceRun >= 1 && sourceRun <= 100 &&
+      typeof sourceResult === "number" && Number.isInteger(sourceResult) && sourceResult >= 1 && sourceResult <= 20_000) {
+    return { occurrence, sourceRun, sourceResult };
+  }
+  // Older imports have no original source positions. Use the same one-based
+  // item number as the dashboard, local to the saved report.
+  return { reportItem: index + 1 };
+}
+
 // Evidence is deliberately restricted to the visible summaries, excluding raw
 // tool results, fingerprints, AI text, user details and private report contents.
 export function evidenceSnapshot(workspaceId: string, runs: RunEvidence[], report?: ImportedReport, base?: ImportedReport) {
@@ -63,9 +81,13 @@ export function evidenceSnapshot(workspaceId: string, runs: RunEvidence[], repor
     schema: "testimprint.security-evidence.v1", workspaceId, exportedAt: new Date().toISOString(),
     report: report && cleanReport(report), baseline: base && cleanReport(base),
     comparison: comparison ? comparison.reason ?? "Compared" : "No imported report selected",
-    findings: comparison?.items.map(({ id, severity, change, previous, affectedHosts, failedResponses }) =>
-      ({ id, severity, change, previous, ...(affectedHosts !== undefined && { affectedHosts }),
-        ...(failedResponses !== undefined && { failedResponses }) })) ?? [],
+    findings: comparison?.items.map(item => {
+      const { id, severity, change, previous, affectedHosts, failedResponses } = item;
+      return { id, severity, change, previous,
+        ...(report?.format === "sarif" && sarifReference(item)),
+        ...(affectedHosts !== undefined && { affectedHosts }),
+        ...(failedResponses !== undefined && { failedResponses }) };
+    }) ?? [],
     recentWorkspaceRuns: runs.map(({ id, createdAt, security }) => ({
       id, createdAt, mode: security.mode, status: security.status, documents: security.documents,
       apiResponses: security.apiResponses, checks: security.checks.map(({ id, passed, failed, unavailable }) =>
@@ -78,7 +100,8 @@ export function evidenceSnapshot(workspaceId: string, runs: RunEvidence[], repor
 export function evidenceCsv(evidence: ReturnType<typeof evidenceSnapshot>) {
   const rows: (string | number | undefined)[][] = [
     ["Type", "Evidence ID", "Date UTC", "Commit", "Policy", "Result", "Item", "Severity", "Change", "Previous severity",
-      "Passed", "Failed", "Unavailable", "Count", "Blocking", "Truncated", "Comparison", "Coverage complete"],
+      "Passed", "Failed", "Unavailable", "Count", "Blocking", "Truncated", "Comparison", "Coverage complete",
+      "Occurrence", "Source run", "Source result", "Report item"],
   ];
   for (const [label, r] of [["Report", evidence.report], ["Baseline", evidence.baseline]] as const) {
     if (!r) continue;
@@ -90,7 +113,8 @@ export function evidenceCsv(evidence: ReturnType<typeof evidenceSnapshot>) {
   }
   for (const f of evidence.findings) {
     const r = f.change === "resolved" ? evidence.baseline : evidence.report;
-    rows.push(["Finding", r?.id, r?.createdAt, r?.commitSha ?? "", r?.threshold, r?.status, f.id, f.severity, f.change, f.previous]);
+    rows.push(["Finding", r?.id, r?.createdAt, r?.commitSha ?? "", r?.threshold, r?.status, f.id, f.severity, f.change, f.previous,
+      "", "", "", "", "", "", "", "", f.occurrence, f.sourceRun, f.sourceResult, f.reportItem]);
   }
   for (const run of evidence.recentWorkspaceRuns) {
     rows.push(["Run", run.id, run.createdAt, "", run.mode, run.status]);
