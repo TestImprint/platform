@@ -22,6 +22,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run db:generate
+      - name: Verify worker-to-real-ZAP baseline scan against owned fixture
+        env:
+          QUALITY_LAB_REQUIRE_ZAP_BASELINE: "1"
+        run: npm run test:quality-lab:zap-baseline-e2e
       - name: Verify real scoped ZAP active scan against owned XSS fixture
         env:
           QUALITY_LAB_REQUIRE_ZAP_ACTIVE: "1"

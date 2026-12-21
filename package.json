@@ -125,6 +125,7 @@
     "test:quality-lab": "node --import tsx test/quality-lab.mjs && node --import tsx test/quality-lab-api.mjs && node --import tsx test/quality-lab-cancellation.mjs && npm run test:quality-lab:zap && node --import tsx test/quality-lab-zap-active-api.mjs",
     "test:quality-lab:pest": "node --import tsx test/quality-lab-pest.mjs",
     "test:quality-lab:zap": "node --import tsx test/quality-lab-zap.mjs",
+    "test:quality-lab:zap-baseline-e2e": "node --import tsx test/quality-lab-zap-baseline-e2e.mjs",
     "test:quality-lab:zap-active-real": "node test/quality-lab-zap-active-real.mjs",
     "test:quality-lab:zap-active-e2e": "node --import tsx test/quality-lab-zap-active-e2e.mjs",
     "test:ui:quality-lab": "node --import tsx test/quality-lab-ui.mjs",
