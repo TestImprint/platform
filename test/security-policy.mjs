@@ -1,24 +1,31 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSecurityCollector, securityForPolicy } from "../src/lib/security-policy.ts";
+import { createRunSecurityCollector } from "../src/lib/runner/security-coverage.ts";
+import { observeSecurityDocuments } from "../src/lib/runner/security-documents.ts";
 
-const all = ["https", "nosniff", "csp", "referrer", "hsts"];
+const all = ["https", "nosniff", "csp", "referrer", "hsts", "framing", "coop", "no-store"];
 const policy = { securityMode: "enforce", securityChecks: all };
 const targetUrl = "https://fixture.example.test/never-store-this?token=fixture-private";
 const compliant = {
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=300; includeSubDomains",
-  "content-security-policy": "default-src 'self'",
+  "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
+  "cross-origin-opener-policy": 'same-origin; report-to="fixture-private"',
+  "cache-control": "private, no-store",
   "set-cookie": "session=fixture-private",
 };
 const check = (report, id) => report.checks.find(entry => entry.id === id);
 assert.equal(createSecurityCollector({}), undefined);
 assert.equal(createSecurityCollector({ ...policy, securityMode: "off" }), undefined);
+assert.deepEqual(createSecurityCollector({ securityMode: "report" }).report().checks.map(row => row.id),
+  ["https", "nosniff", "csp"], "strict response checks are opt-in");
 const collector = createSecurityCollector(policy);
 assert.equal(collector.report().status, "unavailable");
 collector.observe("document", targetUrl, compliant);
@@ -30,7 +37,39 @@ assert.equal(passed.apiResponses, 1);
 assert.equal(check(passed, "nosniff").passed, 2);
 assert.equal(check(passed, "csp").passed, 1);
 assert.equal(check(passed, "referrer").passed, 1);
-assert.doesNotMatch(JSON.stringify(passed), /fixture|never-store|default-src|session|no-referrer|max-age/);
+assert.equal(check(passed, "framing").passed, 1);
+assert.equal(check(passed, "coop").passed, 1);
+assert.equal(check(passed, "no-store").passed, 2);
+assert.doesNotMatch(JSON.stringify(passed), /fixture|never-store|default-src|session|no-referrer|max-age|same-origin|private/);
+
+function expectHeader(id, headers, expected, kind = "document") {
+  const probe = createSecurityCollector({ securityMode: "report", securityChecks: [id] });
+  probe.observe(kind, targetUrl, headers);
+  assert.equal(probe.report().status, expected, id + " " + JSON.stringify(headers));
+}
+for (const headers of [
+  { "X-Frame-Options": "deny" },
+  { "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "default-src 'self'" },
+  { "Content-Security-Policy": "default-src 'self'; FRAME-ANCESTORS 'self'; frame-ancestors *" },
+  { "Content-Security-Policy": "frame-ancestors *, frame-ancestors 'none'" },
+]) expectHeader("framing", headers, "passed");
+for (const headers of [
+  { "Content-Security-Policy-Report-Only": "frame-ancestors 'none'" },
+  { "Content-Security-Policy": "default-src 'none'; frame-src 'none'" },
+  { "Content-Security-Policy": "frame-ancestors 'self' https://example.test", "X-Frame-Options": "DENY" },
+  { "Content-Security-Policy": "frame-ancestors *; frame-ancestors 'none'" },
+  { "X-Frame-Options": "ALLOW-FROM https://example.test" },
+]) expectHeader("framing", headers, "failed");
+expectHeader("coop", { "Cross-Origin-Opener-Policy": "same-origin" }, "passed");
+for (const value of ["unsafe-none", "same-origin-allow-popups", "same-origin, unsafe-none", "same-origin; invalid="]) {
+  expectHeader("coop", { "Cross-Origin-Opener-Policy": value }, "failed");
+}
+expectHeader("coop", { "Cross-Origin-Opener-Policy-Report-Only": "same-origin" }, "failed");
+for (const id of ["framing", "coop"]) expectHeader(id, compliant, "unavailable", "api");
+expectHeader("no-store", { "Cache-Control": 'private="x-a,x-b", NO-STORE, max-age=0' }, "passed", "api");
+for (const value of ["private, no-cache", "x-no-store", "no-store=true", 'private="a,no-store,b"', "must-understand, no-store"]) {
+  expectHeader("no-store", { "Cache-Control": value }, "failed", "api");
+}
 const incomplete = createSecurityCollector(policy);
 incomplete.unavailable("document");
 assert.equal(incomplete.report().status, "unavailable");
@@ -56,6 +95,37 @@ for (const invalid of [
   { ...passed, checks: passed.checks.map(() => passed.checks[0]) },
 ]) assert.equal(securityForPolicy(policy, invalid).status, "unavailable");
 
+// A form or query can redirect to the same URL as an ordinary page navigation.
+const navigation = (method, prior = null, path = "/page") => ({
+  method: () => method, redirectedFrom: () => prior, postDataBuffer: () => null,
+  isNavigationRequest: () => true, resourceType: () => "document",
+  frame: () => ({ parentFrame: () => null }), url: () => "https://fixture.example.test" + path,
+});
+async function documentScope(request) {
+  const context = new EventEmitter();
+  const security = createRunSecurityCollector(policy, "fixture-flow");
+  const finish = observeSecurityDocuments(context, security);
+  context.emit("response", {
+    request: () => request, url: request.url, status: () => 200, allHeaders: async () => compliant,
+  });
+  await finish();
+  const report = security.report();
+  assert.equal(report.documents, 1);
+  assert.equal(report.status, "passed");
+  assert.doesNotMatch(JSON.stringify(report), /fixture-private/);
+  return report.observedScope;
+}
+assert.match(await documentScope(navigation("GET", navigation("GET"))), /^[0-9a-f]{64}$/);
+const selection = navigation("GET", null, "/select?view=fixture-private");
+for (const request of [
+  navigation("POST"), navigation("GET", navigation("POST")),
+  navigation("GET", selection),
+  navigation("GET", navigation("GET", navigation("GET"), "/middle?view=fixture-private")),
+  navigation("GET", navigation("GET", selection)),
+  { ...navigation("GET"), postDataBuffer: () => Buffer.from("fixture-private") },
+  { ...navigation("GET"), postDataBuffer: () => { throw new Error("Missing metadata"); } },
+]) assert.equal(await documentScope(request), undefined);
+
 const directory = await mkdtemp(join(tmpdir(), "testimprint-security-policy-"));
 const database = join(directory, "test.db");
 Object.assign(process.env, {
@@ -68,7 +138,10 @@ let prisma;
 const visits = [];
 const fixture = createServer((req, res) => {
   visits.push(req.url);
-  if (req.url === "/start") res.writeHead(302, { Location: "/data" });
+  if (req.url === "/middle") res.writeHead(302, { Location: "/select?view=fixture-private" });
+  else if (req.url.startsWith("/select?")) res.writeHead(303, { Location: "/data" });
+  else if (req.url === "/start") res.writeHead(302, { Location: "/data" });
+  else if (req.url === "/redirect") res.writeHead(303, { Location: "/data" });
   else res.writeHead(200, { ...compliant, "content-type": "application/json" });
   res.end("{}");
 });
@@ -100,6 +173,32 @@ try {
   assert.equal(check(observed, "https").failed, 1);
   assert.equal(check(observed, "nosniff").passed, 1);
   assert.doesNotMatch(JSON.stringify(observed), /127\.0\.0\.1|fixture-private|\/data/);
+
+  async function recordedScope(method, path, operation) {
+    const security = createRunSecurityCollector({ securityMode: "report" }, "fixture-flow");
+    const execution = createRunnerContext({ targetUrl: url, allowPrivateApi: true, security });
+    if (operation) execution.vars.operation = operation;
+    const api = { method, url: path, body: operation ? '{"operation":"{{operation}}"}' : undefined };
+    await executeApiStep({ id: "read", action: "api", api }, execution);
+    const report = security.report();
+    assert.equal(report.apiResponses, 1);
+    assert.doesNotMatch(JSON.stringify(report), /fixture-private|operation/);
+    return report.observedScope;
+  }
+  const redirected = await recordedScope("POST", "/redirect");
+  assert.match(redirected, /^[0-9a-f]{64}$/);
+  assert.equal(redirected, await recordedScope("GET", "/data"));
+  assert.equal(redirected, await recordedScope("GET", "/start"));
+  for (const path of ["/select?view=fixture-private", "/middle"]) {
+    assert.equal(await recordedScope("GET", path), undefined, "A redirect must not hide a query");
+  }
+  const bodylessPost = await recordedScope("POST", "/data");
+  assert.match(bodylessPost, /^[0-9a-f]{64}$/);
+  assert.notEqual(redirected, bodylessPost);
+  for (const operation of ["fixture-private-orders", "fixture-private-catalog"]) {
+    assert.equal(await recordedScope("POST", "/data", operation), undefined);
+    assert.equal(await recordedScope("POST", "/redirect", operation), undefined);
+  }
 
   const user = name => prisma.user.create({ data: { email: name + "@policy.test", workspace: name, password: "" } });
   const owner = await user("owner"), editor = await user("editor");

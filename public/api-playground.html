@@ -5,7 +5,7 @@
   <title>TestImprint API Playground</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+  <link rel="stylesheet" href="/vendor/swagger-ui-5.36.0/swagger-ui.css">
   <style>
     /* Reset and base */
     * { box-sizing: border-box; }
@@ -118,31 +118,8 @@
   </div>
   <div id="swagger-ui"></div>
 
-  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" charset="UTF-8"></script>
-  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js" charset="UTF-8"></script>
-  <script>
-    window.addEventListener("load", () => {
-      window.ui = SwaggerUIBundle({
-        url: "/api/openapi.json",
-        dom_id: "#swagger-ui",
-        deepLinking: true,
-        tryItOutEnabled: true,
-        // Send the session cookie alongside try-it-out requests so authenticated
-        // endpoints work without needing to paste an API key.
-        requestInterceptor: (req) => {
-          req.credentials = "include";
-          return req;
-        },
-        presets: [
-          SwaggerUIBundle.presets.apis,
-          SwaggerUIStandalonePreset,
-        ],
-        // BaseLayout omits the duplicate topbar from the standalone preset
-        layout: "BaseLayout",
-        defaultModelsExpandDepth: 1,
-        docExpansion: "none",
-      });
-    });
-  </script>
+  <script src="/vendor/swagger-ui-5.36.0/swagger-ui-bundle.js"></script>
+  <script src="/vendor/swagger-ui-5.36.0/swagger-ui-standalone-preset.js"></script>
+  <script src="/api-playground.js"></script>
 </body>
 </html>

@@ -19,10 +19,13 @@ const optionalId = z.string().min(1).max(200).nullable().optional();
 const deviceSchema = z.object({ name, platform: z.enum(["android", "ios"]), kind: z.enum(["physical", "emulator", "simulator", "cloud"]), driver: z.enum(["playwright-android", "appium"]), privateLocationId: optionalId, providerId: optionalId, udid: z.string().trim().min(1).max(200).nullable().optional(), platformVersion: z.string().trim().min(1).max(100).optional(), browserName: z.enum(["Chrome", "Safari"]).optional(), capabilities: mobileCapabilitiesSchema, enabled: z.boolean().optional() }).strict();
 const providerSchema = z.object({ name, provider: z.enum(["appium", "browserstack", "saucelabs"]), privateLocationId: optionalId, config: z.record(z.string(), z.unknown()), credentials: mobileCredentialsSchema.optional(), enabled: z.boolean().optional() }).strict();
 const appSchema = z.object({ name, platform: z.enum(["android", "ios"]), remoteRef: z.string().max(1000).regex(/^(bs:\/\/[A-Za-z0-9._-]+|storage:[A-Za-z0-9._=-]+)$/).optional(), appPackage: z.string().trim().min(1).max(300).regex(/^[A-Za-z0-9_.-]+$/).optional(), bundleId: z.string().trim().min(1).max(300).regex(/^[A-Za-z0-9_.-]+$/).optional() }).strict();
-async function validateLocation(workspaceId: string, id?: string | null) { if (id && !await prisma.privateLocation.findFirst({ where: { id, workspaceId, active: true } })) throw new HTTPException(404, { message: "Private location not found." }); }
-async function validateDevice(workspaceId: string, input: z.infer<typeof deviceSchema>) {
-  await validateLocation(workspaceId, input.privateLocationId);
-  const provider = input.providerId ? await prisma.mobileProvider.findFirst({ where: { id: input.providerId, workspaceId } }) : null;
+// During a device edit these reads must share the transaction that owns
+// the lease check. A second client query would wait for that same connection.
+type DeviceLookup = Pick<typeof prisma, "privateLocation" | "mobileProvider">;
+async function validateLocation(workspaceId: string, id?: string | null, db: DeviceLookup = prisma) { if (id && !await db.privateLocation.findFirst({ where: { id, workspaceId, active: true } })) throw new HTTPException(404, { message: "Private location not found." }); }
+async function validateDevice(workspaceId: string, input: z.infer<typeof deviceSchema>, db: DeviceLookup = prisma) {
+  await validateLocation(workspaceId, input.privateLocationId, db);
+  const provider = input.providerId ? await db.mobileProvider.findFirst({ where: { id: input.providerId, workspaceId } }) : null;
   if (input.providerId && !provider) throw new HTTPException(404, { message: "Mobile provider not found." });
   if (input.kind === "cloud") { if (!provider || provider.provider === "appium" || input.privateLocationId || input.driver !== "appium") throw new HTTPException(400, { message: "Cloud devices require a cloud Appium provider and no private location." }); }
   else { if (!input.privateLocationId || !input.udid) throw new HTTPException(400, { message: "Private devices require a location and UDID." }); if (provider && (provider.provider !== "appium" || provider.privateLocationId !== input.privateLocationId)) throw new HTTPException(400, { message: "Appium provider must belong to the same private location." }); }
@@ -45,7 +48,7 @@ deviceLabRoutes.patch("/devices/:id", setup, async (c) => {
     const old = await tx.mobileDevice.findFirst({ where: { id, workspaceId } }); if (!old) throw new HTTPException(404, { message: "Mobile device not found." });
     if (old.leaseToken) throw new HTTPException(409, { message: "Release the device session before editing its configuration." });
     const merged = deviceSchema.parse({ ...body, capabilities: body.capabilities || JSON.parse(old.capabilities), platformVersion: body.platformVersion ?? old.platformVersion ?? undefined, privateLocationId: body.privateLocationId === undefined ? old.privateLocationId : body.privateLocationId, providerId: body.providerId === undefined ? old.providerId : body.providerId, udid: body.udid === undefined ? old.udid : body.udid, name: body.name || old.name, platform: body.platform || old.platform, kind: body.kind || old.kind, driver: body.driver || old.driver, browserName: body.browserName || old.browserName, enabled: body.enabled ?? old.enabled });
-    const browserName = await validateDevice(workspaceId, merged);
+    const browserName = await validateDevice(workspaceId, merged, tx);
     const cloudReady = merged.kind === "cloud" && merged.enabled !== false && !!await tx.mobileProvider.findFirst({ where: { id: merged.providerId || "", workspaceId, enabled: true } });
     return tx.mobileDevice.update({ where: { id }, data: { ...body, browserName, capabilities: body.capabilities ? JSON.stringify(body.capabilities) : old.capabilities, status: cloudReady ? "available" : "offline", lastSeenAt: cloudReady ? new Date() : null } });
   }).catch(conflict);

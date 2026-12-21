@@ -1,6 +1,6 @@
 {
   "name": "@testimprint/sdk",
-  "version": "0.2.0",
+  "version": "1.0.0-rc.9",
   "description": "Official TypeScript SDK for the TestImprint REST API. Typed bindings, namespaced resources, webhook verification.",
   "license": "MIT",
   "type": "module",

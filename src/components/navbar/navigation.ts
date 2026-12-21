@@ -11,6 +11,7 @@ const pages: Record<string, string> = {
   "test-cases": "Test Cases",
   runs: "Runs",
   releases: "Releases",
+  security: "Security",
   "test-plans": "Test plans",
   requirements: "Requirements",
   "test-data": "Test Data & Impact",

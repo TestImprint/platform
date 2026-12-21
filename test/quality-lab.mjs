@@ -14,5 +14,22 @@ const clover=parseSourceCoverage('clover','<coverage><project><file name="src/Ca
 assert.throws(()=>parseSourceCoverage('jacoco','<!DOCTYPE report [<!ENTITY x SYSTEM "file:///etc/passwd">]><report>&x;</report>'));assert.throws(()=>parseSourceCoverage('clover','<coverage><file name="../secret"><line num="1" type="stmt" count="1"/></file></coverage>'));assert.throws(()=>parseSourceCoverage('lcov','SF:empty\nend_of_record'));assert.throws(()=>parseSourceCoverage('lcov','SF:bad\nDA:1,-1'));
 const report={schemaVersion:'1.0',files:{'src/cart.js':{mutants:[{id:'1',status:'Killed'},{id:'2',status:'Timeout'},{id:'3',status:'Survived'},{id:'4',status:'NoCoverage'}]}}};const mutations=parseMutationReport('stryker',report,75);assert.equal(mutations.score,50);assert.equal(mutations.gate.passed,false);assert.equal(parseMutationReport('pest',report,50).gate.passed,true);assert.throws(()=>parseMutationReport('pest',{score:100}));assert.equal(parseMutationReport('stryker',{schemaVersion:'1',files:{'x.js':{mutants:[{id:'x',status:'Pending'}]}}}).gate.passed,false);
 const fixture=await executeMutationFixture({fixture:'clamp',tests:[{input:[-1,0,10],expected:0},{input:[20,0,10],expected:10},{input:[5,0,10],expected:5}],minimumScore:100});assert.equal(fixture.score,100);assert.equal(fixture.originalPassed,true);assert(fixture.testsExecuted===12);const weak=await executeMutationFixture({fixture:'clamp',tests:[{input:[0,0,10],expected:0}],minimumScore:80});assert.equal(weak.gate.passed,false);await assert.rejects(executeMutationFixture({fixture:'clamp',tests:[{input:[0],expected:42}]}),/original fixture/);
-const zap=parseZapReport({site:[{alerts:[{pluginid:'10001',name:'Header issue',riskcode:'2',confidence:'2',instances:[{}]}]}]},1);assert.equal(zap.gate.passed,false);assert.equal(zap.alerts[0].risk,2);assert.equal(parseZapReport({site:[{alerts:[]}]},1).gate.passed,true);assert.throws(()=>parseZapReport({site:[]}));assert(shrinkCandidates({x:20}).some(value=>value.x===10));
+const instance = { uri: "https://example.test/page?hidden=1" };
+const validAlert = { pluginid: "10001", name: "Header issue", riskcode: "1", instances: [instance] };
+const parseAlert = (patch, origin) => parseZapReport({site:[{alerts:[{...validAlert,...patch}]}]}, 1, origin);
+for (const riskcode of [null, true, false, [], ["1"], "1.0", " 0", " ", {}, -1, 4, 1.5]) {
+  assert.throws(() => parseAlert({riskcode}), /risk code/);
+}
+for (const instances of [null, [], [{}], [null], [instance, {}], [{uri:"oops"}]]) {
+  assert.throws(() => parseAlert({instances}), /instances/);
+}
+for (const patch of [{pluginid:undefined}, {pluginid:false}, {name:" "}]) {
+  assert.throws(() => parseAlert(patch), /identity/);
+}
+assert.throws(() => parseAlert({}, "https://other.example.test"), /instances/);
+const limited = parseAlert({riskcode:0, pluginid:undefined, alertRef:"10001-1"}, "https://example.test");
+assert.equal(limited.gate.passed,true);
+assert.equal(limited.alerts[0].count,1);
+assert(!JSON.stringify(limited).includes("hidden"));
+const zap=parseZapReport({site:[{alerts:[{pluginid:'10001',name:'Header issue',riskcode:'2',confidence:'2',instances:[{uri:'https://example.test/'}]}]}]},1);assert.equal(zap.gate.passed,false);assert.equal(zap.alerts[0].risk,2);assert.equal(parseZapReport({site:[{alerts:[]}]},1).gate.passed,true);assert.throws(()=>parseZapReport({site:[]}));assert(shrinkCandidates({x:20}).some(value=>value.x===10));
 console.log('Quality Lab pure checks passed: all feasible constrained pairs, exact coverage formats/branches, unsafe XML/path/count rejection, mutation outcome gates, actual local mutation executions, security findings, recursive shrinking.');

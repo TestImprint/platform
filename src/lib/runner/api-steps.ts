@@ -139,6 +139,9 @@ async function requestApi(api: ApiRequestDefinition, allowPrivate: boolean, sign
   let target = api.url;
   let method = api.method;
   let body = api.body;
+  // Redirects can discard the original body or query. Carry only the decision
+  // through the chain, so an unambiguous final hop cannot reset it.
+  let comparable = body === undefined;
   for (let redirects = 0; redirects <= 3; redirects++) {
     signal?.throwIfAborted();
     let dnsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -147,6 +150,7 @@ async function requestApi(api: ApiRequestDefinition, allowPrivate: boolean, sign
       new Promise<never>((_, reject) => { dnsTimer = setTimeout(() => reject(new Error("API DNS resolution timed out.")), Math.max(1, deadline - Date.now())); }),
     ]).finally(() => { if (dnsTimer) clearTimeout(dnsTimer); });
     signal?.throwIfAborted();
+    if (resolved.url.search) comparable = false;
     const result = await new Promise<{ status: number; headers: Record<string, string>; text: string }>((resolve, reject) => {
       const transport = resolved.url.protocol === "https:" ? https : http;
       const headers = { ...api.headers, Host: resolved.url.host, "Accept-Encoding": "identity", ...(body === undefined ? {} : { "Content-Length": String(Buffer.byteLength(body)) }) };
@@ -167,7 +171,9 @@ async function requestApi(api: ApiRequestDefinition, allowPrivate: boolean, sign
       request.on("error", reject);
       request.end(body);
     });
-    if (![301, 302, 303, 307, 308].includes(result.status) || !result.headers.location) return { ...result, url: resolved.url };
+    if (![301, 302, 303, 307, 308].includes(result.status) || !result.headers.location) {
+      return { ...result, url: resolved.url, method, comparable };
+    }
     const next = new URL(result.headers.location, resolved.url);
     if (next.origin !== resolved.url.origin) throw new Error("Cross-origin API redirects are blocked.");
     if (redirects === 3) throw new Error("Too many API redirects.");
@@ -222,7 +228,9 @@ export async function executeApiStep(step: FlowStep, context: ApiExecutionContex
     context.apiResults[step.id].assertions.push({ label: "HTTP request", passed: false, message: maskText(error instanceof Error ? error.message : "Request could not complete.", context.secretValues) });
     throw new Error(context.apiResults[step.id].assertions[0].message);
   }
-  context.security?.observe("api", response.url.href, response.headers);
+  context.security?.observe("api", response.url.href, response.headers, {
+    method: response.method, stepId: step.id, comparable: response.comparable,
+  });
   let json: unknown;
   try { json = JSON.parse(response.text); } catch { json = undefined; }
   const assertions: ApiStepResult["assertions"] = [];

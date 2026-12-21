@@ -9,6 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  active-web-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - name: Verify worker-to-real-ZAP baseline scan against owned fixture
+        env:
+          QUALITY_LAB_REQUIRE_ZAP_BASELINE: "1"
+        run: npm run test:quality-lab:zap-baseline-e2e
+      - name: Verify real scoped ZAP active scan against owned XSS fixture
+        env:
+          QUALITY_LAB_REQUIRE_ZAP_ACTIVE: "1"
+        run: npm run test:quality-lab:zap-active-real
+      - name: Verify worker-to-real-ZAP scan against owned XSS fixture
+        env:
+          QUALITY_LAB_REQUIRE_ZAP_E2E: "1"
+        run: npm run test:quality-lab:zap-active-e2e
+
   # The locked Playwright release has browser builds for Ubuntu 24.04.
   verify:
     runs-on: ubuntu-24.04
@@ -23,6 +49,7 @@ jobs:
           cache: npm
       - run: cmp LICENSE public/license.txt
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run db:generate
       - name: Verify a first install
         run: |
@@ -30,6 +57,9 @@ jobs:
           DATABASE_URL=file:./ci.db npm run db:migrate
       - run: npx playwright install --with-deps chromium
       - run: npm run check
+      - run: npm run test:ui:security
+      - run: npm run test:ui:inspector
+      - run: npm run test:ui:csp
       - run: npm run test:runtime
       - run: npm run test:replay
       - name: Check generated files

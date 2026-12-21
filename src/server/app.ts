@@ -48,6 +48,9 @@ import { reportRoutes } from "./routes/reports";
 import { automationRoutes } from "./routes/automation";
 import { browserCloudRoutes } from "./routes/browser-cloud";
 import { qualityLabRoutes } from "./routes/quality-lab";
+import { securityScanScheduleRoutes } from "./routes/security-scan-schedules";
+import { securityAdvisoryRoutes } from "./routes/security-advisories";
+import { securitySbomRoutes } from "./routes/security-sboms";
 import { platformOpsRoutes } from "./routes/platform-ops";
 import { dataStreamRoutes } from "./routes/data-streams";
 import { platformWorkbenchRoutes } from "./routes/platform-workbench";
@@ -63,6 +66,8 @@ import { locationRoutes } from "./routes/locations";
 import { onboardingRoutes } from "./routes/onboarding";
 import { openapiRoutes } from "./routes/openapi";
 import { publicRoutes } from "./routes/public";
+import { securityDefectRoutes } from "./routes/security-defects";
+import { securityGuidanceRoutes } from "./routes/security-guidance";
 import { qualityRoutes } from "./routes/quality";
 import { qualityAdminRoutes } from "./routes/quality-admin";
 import { qualityLibraryRoutes } from "./routes/quality-library";
@@ -80,6 +85,27 @@ import { collectHttpMetrics, prometheusMetrics, readiness } from "./observabilit
 
 const MAX_API_BODY_BYTES = 40 * 1024 * 1024;
 
+function htmlContentSecurityPolicy(requestUrl: string): string {
+  // Some browsers need an explicit WebSocket source even for the page's own host.
+  const connections = new Set(["'self'"]);
+  for (const value of [requestUrl, process.env.PUBLIC_APP_URL]) {
+    if (!value) continue;
+    let url: URL;
+    try { url = new URL(value); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+    // Only literal hosts belong in this directive, never wildcard sources.
+    if (!/^(?:[\w.-]+|\[[a-f0-9:]+\])$/i.test(url.hostname)) continue;
+    connections.add(`${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}`);
+  }
+  return [
+    "default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'",
+    "frame-ancestors 'self'", "frame-src 'self' blob:", "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
+    "font-src 'self' https://fonts.gstatic.com data:", "img-src 'self' data: blob:",
+    "media-src 'self' blob:", `connect-src ${[...connections].join(" ")}`,
+  ].join("; ");
+}
+
 export function createApp(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -87,6 +113,14 @@ export function createApp(): Hono<AppEnv> {
   app.use("*", requestId());
   app.use("*", collectHttpMetrics);
   app.use("*", secureHeaders());
+  app.use("*", async (c, next) => {
+    await next();
+    if (process.env.NODE_ENV === "production" &&
+        c.res.headers.get("Content-Type")?.startsWith("text/html") &&
+        !c.res.headers.has("Content-Security-Policy")) {
+      c.header("Content-Security-Policy", htmlContentSecurityPolicy(c.req.url));
+    }
+  });
   app.use("/api/*", guardUpdateMaintenance);
   app.use(
     "/api/*",
@@ -99,7 +133,8 @@ export function createApp(): Hono<AppEnv> {
       if (path === "/api/update-center/system/jobs") maxSize = 4096;
       if (isHosted() && path.startsWith("/api/auth/") && path !== "/api/auth/me") maxSize = 16 * 1024;
       if (isHosted() && (path === "/api/ai-studio/preview" || path.startsWith("/api/hosted/"))) maxSize = 32 * 1024;
-      if (path === "/api/quality/security-reports") maxSize = 4 * 1024 * 1024 + 4096;
+      if (path.startsWith("/api/security-guidance/") || path.startsWith("/api/security-defects/") || path === "/api/quality/security-policy") maxSize = 4096;
+      if (path === "/api/quality/security-reports" || path === "/api/quality/security-sboms") maxSize = 4 * 1024 * 1024 + 4096;
       if (path === "/api/navbar/resources") maxSize = 16 * 1024;
       if (c.req.method === "POST" && path === "/api/device-lab/apps") maxSize = 256 * 1024 * 1024;
       if (/^\/api\/addons(?:\/|$)/.test(path)) maxSize = MAX_ADDON_BYTES;
@@ -182,6 +217,9 @@ export function createApp(): Hono<AppEnv> {
   app.route("/api/automation", automationRoutes);
   app.route("/api/browser-cloud", browserCloudRoutes);
   app.route("/api/quality-lab", qualityLabRoutes);
+  app.route("/api/quality/security-schedules", securityScanScheduleRoutes);
+  app.route("/api/quality/security-sboms", securitySbomRoutes);
+  app.route("/api/security-advisories", securityAdvisoryRoutes);
   app.route("/api/platform-ops", platformOpsRoutes);
   app.route("/api/data-streams", dataStreamRoutes);
   app.route("/api/platform-workbench", platformWorkbenchRoutes);
@@ -198,6 +236,8 @@ export function createApp(): Hono<AppEnv> {
   app.route("/api/requirements", requirementRoutes);
   app.route("/api/onboarding", onboardingRoutes);
   app.route("/api/public", publicRoutes);
+  app.route("/api/security-defects", securityDefectRoutes);
+  app.route("/api/security-guidance", securityGuidanceRoutes);
   app.route("/api/quality", qualityRoutes);
   app.route("/api/quality", qualityLibraryRoutes);
   app.route("/api/quality", qualityAdminRoutes);

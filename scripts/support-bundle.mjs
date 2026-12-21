@@ -13,7 +13,7 @@ function origin() {
   } catch { return; }
 }
 const base = origin();
-if (!base || !/^\d+\.\d+\.\d+-[a-f0-9]{7,40}(?:-[a-f0-9]{8})?$/.test(build) || !output) {
+if (!base || !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?-[a-f0-9]{7,40}(?:-[a-f0-9]{8})?$/.test(build) || !output) {
   console.error("Usage: node scripts/support-bundle.mjs https://HOST VERSION-COMMIT NEW_FILE.json");
   process.exit(2);
 }

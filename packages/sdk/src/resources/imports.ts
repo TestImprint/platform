@@ -1,3 +1,4 @@
+import { validReceipt } from "../../../verification.js";
 import type { TestImprintClient } from "../client.js";
 import type { ImportPayload, JUnitImportPayload } from "../types.js";
 
@@ -31,9 +32,18 @@ export class ImportsResource {
    * });
    * ```
    */
-  junit(xml: string, options: Omit<JUnitImportPayload, "format" | "xml"> = {}): Promise<ImportResult> { return this.client.request("POST", "/api/import", { body: { ...options, format: "junit", xml } }); }
+  junit(xml: string, options: Omit<JUnitImportPayload, "format" | "xml"> = {}): Promise<ImportResult> {
+    return this.upload({ ...options, format: "junit", xml });
+  }
 
   send(payload: ImportPayload): Promise<ImportResult> {
-    return this.client.request("POST", "/api/import", { body: payload });
+    return this.upload(payload);
+  }
+
+  private async upload(payload: ImportPayload | JUnitImportPayload): Promise<ImportResult> {
+    const result = await this.client.request<ImportResult>("POST", "/api/import", { body: payload });
+    if (!validReceipt(result, payload.reportId, "results" in payload ? payload.results.length : undefined))
+      throw new Error("Server did not confirm the report and its imported runs.");
+    return result;
   }
 }

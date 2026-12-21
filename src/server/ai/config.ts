@@ -13,7 +13,7 @@ const origins: Record<Exclude<AIProvider, "ollama">, string> = {
 export class AIUnavailable extends Error {}
 export const hostedSpecModel = "gpt-5.4-mini-2026-03-17";
 
-// Hosted credentials are reserved exclusively for reviewed manual test drafts.
+// Hosted credentials are reserved for reviewed draft and remediation requests.
 // Neither saved connections nor the appliance environment may be used instead.
 export function hostedSpecKey() {
   const key = process.env.TESTIMPRINT_AI_API_KEY?.trim();

@@ -11,6 +11,7 @@ import {
 import Icon from "../navbar/Icon";
 import { Glyph, titleCase } from "../run-history/presentation";
 import { StateLabel, SymbolIcon, TargetDate, Verdict } from "./releaseUi";
+import { securityStatus } from "./ReleaseSecurity";
 
 const results = ["passed", "failed", "blocked", "stale", "retest", "pending", "untested", "skipped"] as const;
 
@@ -211,6 +212,11 @@ export default function ReleaseOverview({
         </Link>
       </div>
       <div>
+        {data?.securityGate && !error && (
+          <Link className="rl-link rl-security-preview" to="/dashboard/releases/$id" params={{ id: data.id }} hash="security">
+            Security · {securityStatus[data.securityGate.status]} <Glyph name="right" />
+          </Link>
+        )}
         {isLoading && (
           <p className="rl-message" role="status">
             Loading release readiness…

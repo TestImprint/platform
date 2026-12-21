@@ -1,3 +1,4 @@
+import type { ImportedReport } from "./security-center";
 import { queryOptions } from "@tanstack/react-query";
 import { fetchJson } from "./fetch-json";
 
@@ -12,7 +13,13 @@ export type PlanRunEvidence = { id: string; status: string; environment: string;
 export type PlanCase = { id: string; testCaseId: string | null; testPlanId: string; testCaseRevisionId: string | null; definitionHash: string; definition: FrozenCase; status: string; effectiveStatus: PlanningStatus; stale: boolean; assigneeId: string | null; assignee: { id: string; name: string | null; email: string } | null; notes: string; evidence: string[]; stepResults: StepEvidence[]; runId: string | null; updatedAt: string; runEvidence: PlanRunEvidence[] };
 export type PlanDetail = PlanSummary & { cases: PlanCase[]; readiness: Readiness };
 export type Requirement = { id: string; projectId?: string | null; key: string; title: string; description: string | null; releaseId: string | null; status: string; coverage: { status: string; total: number; passed: number }; cases: Array<{ id: string; testCaseId: string | null; definitionHash: string; definition: FrozenCase; status: string; planEvidence: { planId: string; caseId: string; status: string; runEvidence: PlanRunEvidence[] } | null }> };
-export type ReleaseDetail = ReleaseSummary & { plans: PlanSummary[]; requirements: Requirement[]; readiness: Readiness };
+export type ReleaseSecurityGate = {
+  commitSha: string;
+  reportId: string | null;
+  status: "missing" | "mismatch" | "invalid" | "reported" | "passed" | "failed";
+  report: Pick<ImportedReport, "name" | "createdAt" | "format" | "threshold" | "blocking" | "total"> | null;
+};
+export type ReleaseDetail = ReleaseSummary & { updatedAt: string; securityGate: ReleaseSecurityGate | null; plans: PlanSummary[]; requirements: Requirement[]; readiness: Readiness };
 export type CaseChoice = { id: string; title: string; status: string };
 export type MemberChoice = { id: string; name: string | null; email: string };
 export type PlanningHistory = { id: string; status: string; notes: string; evidence: string[]; stepResults: StepEvidence[]; definitionHash: string; runId: string | null; createdAt: string; user: MemberChoice | null };

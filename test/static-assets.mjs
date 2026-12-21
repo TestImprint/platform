@@ -10,6 +10,7 @@ const shell = '<!doctype html><script type="module" src="/assets/index-Ab_c1234.
 try {
   Object.assign(process.env, {
     NODE_ENV: "test", REDIS_URL: "", DATABASE_URL: "file:" + join(directory, "unused.db"),
+    PUBLIC_APP_URL: "invalid-public-url",
   });
   const { createApp } = await import("../src/server/app.ts");
   process.chdir(directory);
@@ -29,6 +30,9 @@ try {
     assert.equal(response.status, 200, path);
     assert.match(response.headers.get("content-type"), /^text\/html/, path);
     assert.equal(response.headers.get("cache-control"), "no-store", path);
+    assert.match(response.headers.get("content-security-policy"), /(?:^|; )script-src 'self'(?:;|$)/, path);
+    assert.doesNotMatch(response.headers.get("content-security-policy"), /script-src[^;]*'unsafe-inline'/, path);
+    assert.match(response.headers.get("content-security-policy"), /connect-src 'self' ws:\/\/localhost(?:;|$)/, path);
     assert.equal(await response.text(), shell, path);
   }
   for (const [path, mime] of [
@@ -44,7 +48,25 @@ try {
   const mutable = await app.request("/assets/unversioned.js");
   assert.doesNotMatch(mutable.headers.get("cache-control") ?? "", /immutable/);
   assert.equal(await mutable.text(), "export default 1;");
-  assert.equal(await (await app.request("/api-playground.html")).text(), "<h1>API playground</h1>");
+  const playground = await app.request("/api-playground.html");
+  assert.equal(await playground.text(), "<h1>API playground</h1>");
+  assert.match(playground.headers.get("content-security-policy"), /(?:^|; )script-src 'self'(?:;|$)/);
+
+  // Recorder and picker sockets use the page location even on an alternate origin.
+  const connections = async (url, publicUrl) => {
+    process.env.PUBLIC_APP_URL = publicUrl;
+    const response = await app.request(url, {
+      headers: { "X-Forwarded-Host": "proxy.example", "X-Forwarded-Proto": "https" },
+    });
+    return response.headers.get("content-security-policy").split("; ").find(rule => rule.startsWith("connect-src "));
+  };
+  assert.equal(await connections("http://localhost:4100/signin", "https://app.example:8443/dashboard"),
+    "connect-src 'self' ws://localhost:4100 wss://app.example:8443");
+  assert.equal(await connections("https://app.example/signin", "https://app.example:443"),
+    "connect-src 'self' wss://app.example");
+  assert.equal(await connections("https://alternate.example/signin", "https://*.example"),
+    "connect-src 'self' wss://alternate.example");
+
   assert.equal((await (await app.request("/healthz")).json()).ok, true);
   assert.equal((await app.request("/api/openapi.json")).status, 200);
   const head = await app.request("/dashboard", { method: "HEAD" });

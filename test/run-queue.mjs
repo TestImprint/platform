@@ -15,7 +15,16 @@ await writeFile(database, "");
 const migrate = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env: process.env, encoding: "utf8" });
 assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
 const { PrismaClient } = await import("@prisma/client");
-const db = new PrismaClient();
+const { createRuntimePrismaClient, sqliteRuntimeUrl } = await import("../src/server/platform-runner-env.ts");
+assert.equal(sqliteRuntimeUrl(undefined), undefined);
+assert.equal(sqliteRuntimeUrl("file:local.db"), "file:local.db?connection_limit=1");
+assert.equal(sqliteRuntimeUrl("file:/a b/db?socket_timeout=8"), "file:/a b/db?socket_timeout=8&connection_limit=1");
+assert.equal(sqliteRuntimeUrl("file:local.db?x=a&connection_limit=3"), "file:local.db?x=a&connection_limit=3");
+const db = createRuntimePrismaClient();
+process.env.TESTIMPRINT_DEPLOYMENT_MODE = "self-hosted";
+process.env.RUN_QUEUE_WORKER_DISABLED = "0";
+delete process.env.TESTIMPRINT_UPDATE_DIR;
+globalThis.prisma = new PrismaClient({ log: [{ level: "query", emit: "event" }] });
 const queue = await import("../src/server/run-queue.ts");
 const { prisma: globalDb } = await import("../src/server/db.ts");
 try {
@@ -43,6 +52,80 @@ try {
   const workspace = await db.workspace.create({ data: { name: "Queue", slug: "queue-test", ownerId: user.id } });
   const flow = await db.flow.create({ data: { name: "Queue", steps: "[]", userId: user.id, workspaceId: workspace.id } });
   const data = { flowId: flow.id, userId: user.id, workspaceId: workspace.id, targetUrl: "about:blank" };
+  // A cold API may be writing the first quality policy on the same SQLite
+  // database. An idle poll must still recover leases, but never take a write lock.
+  const { startRunQueueWorker, stopRunQueueWorker } = await import("../src/server/run-launcher.ts");
+  const { getQualityPolicy } = await import("../src/server/quality-intelligence.ts");
+  const queries = [];
+  // A query promise can settle before Prisma delivers its query log.
+  // Wait for a distinct marker on that same event stream before inspecting
+  // or clearing it, so a late read or write cannot move to the next check.
+  let marker;
+  globalDb.$on("query", ({ query }) => {
+    if (query.includes("queue_test_log_boundary")) marker?.();
+    else queries.push(query);
+  });
+  const flushQueries = async () => {
+    let timeout;
+    const seen = new Promise((resolve, reject) => {
+      marker = resolve;
+      timeout = setTimeout(() => reject(new Error("Missing queue query log boundary")), 5_000);
+    });
+    try {
+      await Promise.all([seen, globalDb.$queryRaw`SELECT 1 AS queue_test_log_boundary`]);
+    } finally {
+      clearTimeout(timeout);
+      marker = undefined;
+    }
+  };
+  const checkIdlePoll = async () => {
+    queries.length = 0;
+    try {
+      await startRunQueueWorker();
+    } finally {
+      await stopRunQueueWorker();
+    }
+    await flushQueries();
+    assert(queries.some(sql => sql.includes("workerLeaseExpiresAt")), "lease recovery must still run");
+    assert.deepEqual(queries.filter(sql => /^(BEGIN|UPDATE|DELETE|INSERT)/i.test(sql.trim())), []);
+  };
+  await checkIdlePoll();
+  const leased = await db.run.create({ data: { ...data, workerClaimToken: "held", workerLeaseExpiresAt: new Date(Date.now() + 60_000) } });
+  await checkIdlePoll();
+  queries.length = 0;
+  await queue.expireRunClaim(leased.id, "former-owner");
+  await flushQueries();
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /^SELECT /);
+  assert((await db.run.findUniqueOrThrow({ where: { id: leased.id } })).workerLeaseExpiresAt > new Date());
+  await queue.expireRunClaim(leased.id, "held");
+  assert.equal((await db.run.findUniqueOrThrow({ where: { id: leased.id } })).workerLeaseExpiresAt.getTime(), 0);
+  await db.run.delete({ where: { id: leased.id } });
+  // Exercise the actual runtime pool with simultaneous API and background writes.
+  await Promise.all(Array.from({ length: 4 }, (_, index) => db.$transaction(async tx => {
+    const row = await tx.run.create({ data: { ...data, targetUrl: "fixture-" + index } });
+    await tx.run.delete({ where: { id: row.id } });
+  })));
+  // The watchdog polls managed data cleanup in parallel with connector
+  // updates. An empty cleanup queue must not reserve the SQLite writer.
+  const { claimRunDataCleanup } = await import("../src/server/managed-data.ts");
+  await flushQueries();
+  queries.length = 0;
+  assert.equal(await claimRunDataCleanup(globalDb), null);
+  assert.equal(await claimRunDataCleanup(globalDb, "private-test-location"), null);
+  await flushQueries();
+  assert.equal(queries.length, 2);
+  assert(queries.every(sql => sql.startsWith("SELECT ")));
+  const policy = await getQualityPolicy(workspace.id);
+  await db.qualityPolicy.update({ where: { workspaceId: workspace.id }, data: { retryLimit: 3 } });
+  await flushQueries();
+  queries.length = 0;
+  const saved = await getQualityPolicy(workspace.id);
+  assert.equal(saved.id, policy.id);
+  assert.equal(saved.retryLimit, 3);
+  await flushQueries();
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /^SELECT /);
   const runs = await Promise.all(Array.from({ length: 5 }, () => db.run.create({ data })));
   const claims = (await Promise.all(Array.from({ length: 8 }, () => queue.claimNextRun(db)))).filter(Boolean);
   assert.equal(claims.length, 2, "atomic claims must enforce shared concurrency without Redis");

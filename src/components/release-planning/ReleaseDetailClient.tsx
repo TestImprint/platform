@@ -10,6 +10,7 @@ import { Glyph } from "../run-history/presentation";
 import { ErrorMessage, usePlanningAction } from "./PlanningUI";
 import { CaseResults, RequirementProgress } from "./ReleaseOverview";
 import { StateLabel, TargetDate, Verdict } from "./releaseUi";
+import ReleaseSecurity from "./ReleaseSecurity";
 import "./releases.css";
 
 function PlanList({ plans }: { plans: PlanSummary[] }) {
@@ -138,6 +139,7 @@ export default function ReleaseDetailClient({ id }: { id: string }) {
   const { user } = useAuth();
   const action = usePlanningAction();
   const [editing, setEditing] = useState(false);
+  const [editingSecurity, setEditingSecurity] = useState(false);
   const release = query.data;
   if (!release)
     return query.error ? <ErrorMessage error={query.error} /> : <p role="status">Loading release evidence…</p>;
@@ -146,7 +148,9 @@ export default function ReleaseDetailClient({ id }: { id: string }) {
   const locked = ["released", "archived"].includes(release.status);
   const editable = canWrite && !locked;
   const canArchive = editable || (canApprove && release.status === "released");
-  const changeStatus = (status: string) => action.mutate({ path, method: "PATCH", body: { status } });
+  const changeStatus = (status: string) => action.mutate({
+    path, method: "PATCH", body: { status, expectedUpdatedAt: release.updatedAt },
+  });
 
   return (
     <div className="release-workspace rl-details">
@@ -200,7 +204,7 @@ export default function ReleaseDetailClient({ id }: { id: string }) {
                 <button
                   className="rl-button rl-primary"
                   type="button"
-                  disabled={!release.readiness.ready || action.isPending || !!query.error}
+                  disabled={!release.readiness.ready || editingSecurity || action.isPending || !!query.error}
                   onClick={() => changeStatus("released")}
                 >
                   Approve release
@@ -243,7 +247,12 @@ export default function ReleaseDetailClient({ id }: { id: string }) {
             {editable && <AddPlan id={id} />}
           </section>
         </div>
-        <RequirementList release={release} />
+        <div>
+          <ReleaseSecurity key={release.id} release={release} workspaceId={user?.activeWorkspace?.id ?? ""}
+            canManage={canApprove && !locked && !action.isPending && !query.error}
+            editing={editingSecurity} setEditing={setEditingSecurity} />
+          <RequirementList release={release} />
+        </div>
       </div>
     </div>
   );

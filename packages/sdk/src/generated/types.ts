@@ -1897,6 +1897,237 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/quality/security-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update only the workspace security checks and report threshold
+         * @description Available on Cloud and self-hosted. Requires quality:manage and admin API scope. Omitted fields stay unchanged. Existing reports retain their original threshold.
+         */
+        put: operations["updateSecurityPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-defects/{reportId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        /** List workspace defects linked to retained findings in one report */
+        get: operations["listSecurityDefects"];
+        put?: never;
+        /**
+         * Assign a finding to a workspace member or return its existing defect
+         * @description Requires defects:manage and write API scope. Matching report names, formats and finding fingerprints reuse the same workspace defect. Older findings without fingerprints use the report ID and index. This operation leaves external trackers untouched.
+         */
+        post: operations["createSecurityDefect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-defects/{reportId}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a linked defect's status and assignment
+         * @description Requires defects:manage and write API scope. Send the current defect version and an active workspace member ID. Updates leave the report decision unchanged.
+         */
+        patch: operations["updateSecurityDefect"];
+        trace?: never;
+    };
+    "/api/security-guidance/{reportId}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get local remediation advice and preview the optional AI request
+         * @description Requires a user session. This preview makes no provider request. A null destination means AI guidance is unavailable for the current member or workspace.
+         */
+        get: operations["previewSecurityGuidance"];
+        put?: never;
+        /**
+         * Request AI guidance for the previewed finding
+         * @description Requires a user session, runs:review and explicit consent for this request. Only the format, severity and category from the preview are sent as evidence. Cloud requires the configured app Origin, an eligible workspace, owner opt-in and available budget.
+         */
+        post: operations["requestSecurityGuidance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-guidance/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable or withdraw workspace consent for the Cloud security guidance pilot
+         * @description Cloud only. Requires the configured app Origin and the owner's primary sign-in session with workspace:manage. SSO sessions and API keys cannot change consent.
+         */
+        put: operations["updateHostedSecurityGuidanceConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security-advisories/{reportId}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look up exact CVE IDs retained in a workspace Nessus finding
+         * @description Sends only the saved finding's CVE IDs to the NVD CVE API on demand. Reference data does not change the report verdict.
+         */
+        get: operations["getSecurityAdvisories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/navbar/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read active runs and workspace notifications
+         * @description Requires a user session. Security notifications link to up to five failed reports from the last seven days in the active workspace.
+         */
+        get: operations["getNavbarActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-sboms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent workspace CycloneDX inventory snapshots
+         * @description Returns inventory evidence only. An SBOM does not establish a vulnerability verdict or satisfy a passing release gate.
+         */
+        get: operations["listSecuritySboms"];
+        put?: never;
+        /**
+         * Import a CycloneDX 1.6 or 1.7 JSON component inventory
+         * @description Requires runs:execute and write API scope. The raw SBOM is limited to 4 MiB and discarded after parsing. Exact eligible npm coordinates are encrypted for optional on-demand advisory lookups. The snapshot remains inventory only.
+         */
+        post: operations["importSecuritySbom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-sboms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one redacted workspace SBOM inventory */
+        get: operations["getSecuritySbom"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-sboms/{id}/advisories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up OSV advisories for one exact saved npm package version
+         * @description Requires a user session, runs:execute, and explicit authorization. Sends one exact package coordinate to OSV on demand. Reference data does not change the inventory or a vulnerability verdict.
+         */
+        post: operations["lookupSecuritySbomAdvisories"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-sboms/{id}/components/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reveal one supported npm package name and version before optional OSV lookup
+         * @description Requires a user session and runs:execute. This reads the encrypted workspace coordinate locally and sends nothing to OSV.
+         */
+        get: operations["getSecuritySbomComponentCoordinate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quality/security-reports": {
         parameters: {
             query?: never;
@@ -1904,12 +2135,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the current threshold and up to twenty recent workspace report summaries */
+        /**
+         * Read the current threshold and recent workspace report summaries
+         * @description Returns up to 20 reports, newest first. Supply a report ID to append that submission if it falls outside the recent history. Unknown and out-of-workspace IDs return 404.
+         */
         get: operations["listSecurityReports"];
         put?: never;
         /**
-         * Evaluate an existing SARIF or npm audit report against the workspace policy
-         * @description Requires runs:execute permission and write API scope. Reports are limited to 4 MiB.
+         * Evaluate recorded response checks or an existing security report
+         * @description Requires runs:execute and write API scope. Submit a run reference, a browser-generated HAR summary, SARIF 2.1.0 JSON, npm audit v2 JSON or Nessus v2 XML. The report limit is 4 MiB and the encoded JSON request limit is 4 MiB plus 4 KiB. The server stores counts for all findings and up to 100 redacted labels. A failed threshold still returns 201.
          */
         post: operations["submitSecurityReport"];
         delete?: never;
@@ -1935,6 +2169,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/quality/security-scans/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List administrator-approved native network scan targets on self-hosted appliances */
+        get: operations["securityScanCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the 50 latest native network scan jobs in the workspace */
+        get: operations["listSecurityScans"];
+        put?: never;
+        /**
+         * Queue a scan of an approved target
+         * @description Self-hosted only. Requires runs:execute, quality:manage and admin API scope. Only an approved target ID can be submitted.
+         */
+        post: operations["createSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-scans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one scan and its port, TLS and finding evidence */
+        get: operations["getSecurityScan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-scans/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a queued or running native network scan
+         * @description Requires runs:execute, quality:manage and admin API scope.
+         */
+        post: operations["cancelSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recurring native network scan schedules on self-hosted appliances */
+        get: operations["listSecurityScanSchedules"];
+        put?: never;
+        /**
+         * Schedule an approved network target
+         * @description Requires runs:execute, quality:manage and admin API scope.
+         */
+        post: operations["createSecurityScanSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quality/security-schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pause, resume or change a recurring network scan
+         * @description Only the creator can renew approval or change the target or cadence. Other authorized managers can pause.
+         */
+        patch: operations["updateSecurityScanSchedule"];
+        trace?: never;
+    };
     "/api/quality/policy": {
         parameters: {
             query?: never;
@@ -1944,7 +2294,10 @@ export interface paths {
         };
         /** Get workspace quality gates */
         get: operations["qualityGetPolicy"];
-        /** Replace workspace quality gates */
+        /**
+         * Update workspace quality gates
+         * @description Self-hosted only. Requires quality:manage and admin API scope. Use PUT /api/quality/security-policy for Cloud security settings.
+         */
         put: operations["qualityUpdatePolicy"];
         post?: never;
         delete?: never;
@@ -2325,7 +2678,10 @@ export interface paths {
         /** List releases */
         get: operations["getApiReleases"];
         put?: never;
-        /** Create release */
+        /**
+         * Create release
+         * @description Requires planning:write and write API scope. Configure security requirements and approve the release with separate PATCH requests.
+         */
         post: operations["postApiReleases"];
         delete?: never;
         options?: never;
@@ -2344,11 +2700,14 @@ export interface paths {
         get: operations["getApiReleasesId"];
         put?: never;
         post?: never;
-        /** Delete an editable release */
+        /** Delete an empty draft release with no security gate */
         delete: operations["deleteApiReleasesId"];
         options?: never;
         head?: never;
-        /** Update release or its readiness state */
+        /**
+         * Edit a release, configure its security gate or approve readiness
+         * @description Requires planning:write. Changing or removing the gate, approving a release and editing a locked release require a user session with quality:manage. A project-only move is exempt from the extra permission. Send securityGate separately from other edits. Pass expectedUpdatedAt to guard against a stale release revision. Approval rechecks the pinned evidence and returns 409 if readiness fails or the release changed.
+         */
         patch: operations["patchApiReleasesId"];
         trace?: never;
     };
@@ -6103,7 +6462,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a quality engine job (deployment and security adapters require quality:manage) */
+        /**
+         * Start a quality engine job (deployment and security adapters require quality:manage)
+         * @description The zap-active kind is available only on self-hosted installations and requires runs:execute, quality:manage, an administrator-allowlisted root origin, and explicit authorization for active payloads. The scanner command is stopped after five minutes; job lease expiry is separate. A valid report is required, and a zero-alert traditional ZAP JSON report has an inconclusive, failed gate because request coverage is unverified. The operator must restrict ZAP context and network egress to the approved staging target outside TestImprint.
+         */
         post: operations["qualityLabStartJob"];
         delete?: never;
         options?: never;
@@ -6394,27 +6756,376 @@ export interface components {
             error: string;
         };
         /** @enum {string} */
+        SecurityCheck: "https" | "nosniff" | "csp" | "referrer" | "hsts" | "framing" | "coop" | "no-store";
+        SecurityPolicyUpdate: {
+            /** @enum {string} */
+            securityMode?: "off" | "report" | "enforce";
+            securityChecks?: components["schemas"]["SecurityCheck"][];
+            vulnerabilityThreshold?: components["schemas"]["VulnerabilityThreshold"];
+        };
+        SecurityDefect: {
+            id: string;
+            /** @description Zero-based position in the requested report's findings array */
+            index: number;
+            version: number;
+            /** @enum {string} */
+            status: "open" | "in_progress" | "resolved";
+            assigneeId: string;
+        };
+        /** @enum {string} */
+        SecurityGuidanceProvider: "anthropic" | "openai" | "openrouter" | "deepseek" | "ollama";
+        SecurityGuidancePreview: {
+            version: number;
+            evidence: {
+                format: components["schemas"]["SecurityReportFormat"];
+                /** @enum {string} */
+                severity: "critical" | "high" | "moderate" | "low" | "info";
+                /** @enum {string} */
+                category: "dependency" | "authorization" | "validation" | "privacy" | "infrastructure" | "network" | "rule";
+            };
+            local: string;
+            destination: {
+                provider: components["schemas"]["SecurityGuidanceProvider"];
+                model: string;
+            } | null;
+            pilot: {
+                optedIn: boolean;
+                available: boolean;
+                paused: boolean;
+                owner: boolean;
+            } | null;
+        };
+        NavbarActivity: {
+            running: number;
+            queued: number;
+            runs: {
+                id: string;
+                title: string;
+                href: string;
+                /** Format: date-time */
+                createdAt: string;
+                /** @enum {string} */
+                status: "queued" | "running";
+                total: number;
+                completed: number;
+            }[];
+            notifications?: {
+                id: string;
+                /** @enum {string} */
+                kind: "security" | "failure" | "mention" | "assignment" | "approval";
+                title: string;
+                detail: string;
+                href: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+        };
+        /** @enum {string} */
         VulnerabilityThreshold: "report" | "critical" | "high" | "moderate" | "low";
+        /** @enum {string} */
+        SecurityReportFormat: "sarif" | "npm-audit" | "nessus" | "har" | "run-checks" | "network";
+        SecurityAdvisoryLookup: {
+            /** @enum {string} */
+            status: "available" | "unavailable" | "rate_limited" | "no_cves";
+            /** @constant */
+            source: "NVD CVE API 2.0";
+            cves: string[];
+            cvesTruncated: boolean;
+            /** Format: date-time */
+            fetchedAt?: string;
+            message?: string;
+            retryAfterSeconds?: number;
+            advisories: {
+                id: string;
+                /** @enum {string} */
+                status: "found" | "not_found";
+                reference: {
+                    /** @constant */
+                    source: "NVD";
+                    /** Format: uri */
+                    url: string;
+                };
+                /** Format: date-time */
+                published?: string;
+                /** Format: date-time */
+                lastModified?: string;
+                vulnStatus?: string;
+                cvss?: {
+                    /** @enum {string} */
+                    version: "4.0" | "3.1" | "3.0" | "2.0";
+                    baseScore: number;
+                    /** @enum {string} */
+                    baseSeverity?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
+                    /** @enum {string} */
+                    source: "NVD" | "NVD-listed source";
+                };
+                kev?: {
+                    /** @enum {string} */
+                    status: "listed" | "not_listed_in_nvd";
+                    /** Format: date */
+                    dateAdded?: string;
+                    /** Format: date */
+                    dueDate?: string;
+                    reference?: {
+                        /** @constant */
+                        source: "CISA KEV";
+                        /** Format: uri */
+                        url: string;
+                    };
+                };
+            }[];
+        };
+        SecurityScanTarget: {
+            id: string;
+            name: string;
+            /** @description Opaque target revision for confirming the selected destination. */
+            configHash: string;
+            host: string;
+            ports: number[];
+        };
+        SecurityScan: {
+            id: string;
+            version: number;
+            targetId: string;
+            targetName: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "completed" | "failed" | "canceled";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            completedAt?: string;
+            reportId?: string;
+            error?: string;
+            summary?: {
+                openPorts: number;
+                findings: number;
+                coverageComplete: boolean;
+            };
+            observations?: {
+                address: string;
+                port: number;
+                /** @enum {string} */
+                status: "open" | "closed" | "filtered";
+                tls?: {
+                    /** @enum {string} */
+                    status: "valid" | "invalid" | "unavailable";
+                    authorized: boolean;
+                    protocol?: string;
+                    /** Format: date-time */
+                    validFrom?: string;
+                    /** Format: date-time */
+                    validTo?: string;
+                    reason?: string;
+                };
+            }[];
+            findings?: {
+                id: string;
+                /** @enum {string} */
+                severity: "high" | "moderate" | "low" | "info";
+                address: string;
+                port: number;
+                evidence: string;
+            }[];
+        };
+        SecurityScanSchedule: {
+            id: string;
+            name: string;
+            /** @description True for the original creator. Execution and management permissions are also required. */
+            canResume: boolean;
+            /** @enum {string} */
+            status: "active" | "paused";
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            nextRunAt: string | null;
+            targetId: string;
+            intervalHours: number;
+            lastJobId?: string;
+            /** Format: date-time */
+            lastAttemptAt?: string;
+            pauseReason?: string;
+        };
+        SecurityScanScheduleCreate: {
+            targetId: string;
+            intervalHours: number;
+            /** @description Opaque target revision from capabilities. A stale value requires fresh confirmation. */
+            targetConfigHash?: string;
+            /** @constant */
+            authorized: true;
+            name?: string;
+        };
+        SecurityScanScheduleUpdate: {
+            version: number;
+            /** @enum {string} */
+            status?: "active" | "paused";
+            intervalHours?: number;
+            targetId?: string;
+            /** @description Opaque target revision from capabilities. A stale value requires fresh confirmation. */
+            targetConfigHash?: string;
+            /** @constant */
+            authorized?: true;
+            name?: string;
+        };
+        SecurityReportSubmission: {
+            name: string;
+            /** @enum {string} */
+            format: "sarif" | "npm-audit";
+            commitSha?: string;
+            report: {
+                [key: string]: unknown;
+            };
+        } | {
+            name: string;
+            /** @constant */
+            format: "nessus";
+            commitSha?: string;
+            /** @description Existing Nessus v2 XML export with one report, at least one item per host and up to 20000 items in total. Each plugin counts once at its highest severity. */
+            report: string;
+        } | {
+            name: string;
+            /** @constant */
+            format: "har";
+            commitSha?: string;
+            report: components["schemas"]["HarAssessmentInput"];
+        } | {
+            name: string;
+            /** @constant */
+            format: "run-checks";
+            report: {
+                /** @description Eligible workspace run. The server reads its recorded checks and commit SHA. */
+                runId: string;
+            };
+        };
+        /** @description Local summary for one origin in a HAR 1.2 capture. Send exactly the selected profile's checks with complete counts. Keep the raw capture in the browser. */
+        HarAssessmentInput: {
+            /** @enum {string} */
+            profile: "web" | "api" | "sensitive";
+            /** @description Browser-generated digest that counts each selected request, including repeats. Use null if a selected request or a recorded redirect leading to it has a query, has a body or might have a body. */
+            scopeKey: string | null;
+            /**
+             * @description Comparisons require version 4 and a non-null scopeKey. Summaries with version 2, version 3 or no version remain valid for threshold decisions only.
+             * @enum {integer}
+             */
+            scopeVersion?: 2 | 3 | 4;
+            documents: number;
+            apiResponses: number;
+            checks: {
+                id: components["schemas"]["SecurityCheck"];
+                passed: number;
+                failed: number;
+                /** @constant */
+                unavailable: 0;
+            }[];
+        };
+        SecuritySbomOverview: {
+            id: string;
+            name: string;
+            /** @constant */
+            status: "reported";
+            /** Format: date-time */
+            createdAt: string;
+            commitSha: string | null;
+            /** @constant */
+            format: "cyclonedx-json";
+            /** @enum {string} */
+            specVersion: "1.6" | "1.7";
+            total: number;
+            npmEligible: number;
+            ecosystems: {
+                [key: string]: number;
+            };
+        };
+        SecuritySbomDetail: components["schemas"]["SecuritySbomOverview"] & {
+            components: {
+                index: number;
+                /** @description Redacted component alias. */
+                id: string;
+                ecosystem: string;
+                fingerprint: string;
+                /** @description Exact supported npm package/version is available for optional OSV lookup. */
+                advisoryAvailable: boolean;
+            }[];
+        };
+        SecuritySbomAdvisoryLookup: {
+            /** @constant */
+            source: "OSV";
+            /** @enum {string} */
+            status: "available" | "partial" | "unavailable" | "unsupported" | "rate_limited";
+            index: number;
+            /** Format: date-time */
+            fetchedAt?: string;
+            message?: string;
+            retryAfterSeconds?: number;
+            advisories: {
+                id: string;
+                /** Format: uri */
+                url: string;
+            }[];
+        };
         VulnerabilityReport: {
             id: string;
             name: string;
             /** Format: date-time */
             createdAt: string;
             commitSha: string | null;
-            /** @enum {string} */
-            format: "sarif" | "npm-audit";
+            format: components["schemas"]["SecurityReportFormat"];
             /** @enum {string} */
             status: "reported" | "passed" | "failed";
             threshold: components["schemas"]["VulnerabilityThreshold"];
             blocking: number;
             total: number;
+            /** @description Number of distinct hosts in a Nessus report or approved endpoints in a native network scan. */
+            hostCount?: number;
+            /** @description Version of the SARIF interpretation used for release eligibility. */
+            sarifParserVersion?: number;
+            /** @description Version of the SARIF job coverage used for report comparisons. */
+            sarifScopeVersion?: number;
+            /** @description Test run comparisons require version 4. */
+            runScopeVersion?: number;
+            /** @description HAR comparisons require version 4. */
+            harScopeVersion?: number;
+            /** @description False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. */
+            coverageComplete?: boolean;
+            assessment?: {
+                /** @enum {string} */
+                profile: "web" | "api" | "sensitive" | "run";
+                documents: number;
+                apiResponses: number;
+                checkedRules: number;
+                passedRules: number;
+            };
+            /** @description Workspace-specific key for matching assessment scope, reporting tools or the Nessus host set across submissions. */
+            coverageKey?: string;
             counts: {
-                [key: string]: number;
+                critical: number;
+                high: number;
+                moderate: number;
+                low: number;
+                info: number;
             };
             findings: {
                 id: string;
                 /** @enum {string} */
                 severity: "critical" | "high" | "moderate" | "low" | "info";
+                /** @description Distinct hosts for this Nessus plugin. */
+                affectedHosts?: number;
+                /** @description Responses that failed this assessment rule. */
+                failedResponses?: number;
+                /** @description Workspace-specific SARIF reference stable across result reordering. */
+                occurrence?: string;
+                /** @description One-based run number in the original SARIF file. */
+                sourceRun?: number;
+                /** @description One-based result number within the source run for the highest reported severity. */
+                sourceResult?: number;
+                /** @description Exact CVE IDs supplied in Nessus plugin data. */
+                cves?: string[];
+                /** @description The Nessus plugin supplied more than 20 distinct CVE IDs. */
+                cvesTruncated?: boolean;
+                /** @description Workspace-specific identifier for a package, rule, Nessus plugin or network endpoint finding within its comparison scope. */
+                fingerprint?: string;
             }[];
             truncated: boolean;
         };
@@ -6425,9 +7136,15 @@ export interface components {
             status: "passed" | "failed" | "unavailable";
             documents: number;
             apiResponses: number;
+            /** @description The runner returns a digest only for complete observations when it can exclude queries and request bodies at every step of each redirect chain. The digest excludes query values and request bodies. */
+            observedScope?: string;
+            /**
+             * @description Only version 4 observations can establish a comparison. Earlier versions remain valid for threshold decisions only.
+             * @constant
+             */
+            scopeVersion?: 4;
             checks: {
-                /** @enum {string} */
-                id: "https" | "nosniff" | "csp" | "referrer" | "hsts";
+                id: components["schemas"]["SecurityCheck"];
                 passed: number;
                 failed: number;
                 unavailable: number;
@@ -6452,7 +7169,14 @@ export interface components {
              * @enum {string}
              */
             securityMode: "off" | "report" | "enforce";
-            securityChecks?: ("https" | "nosniff" | "csp" | "referrer" | "hsts")[];
+            /**
+             * @default [
+             *       "https",
+             *       "nosniff",
+             *       "csp"
+             *     ]
+             */
+            securityChecks: components["schemas"]["SecurityCheck"][];
             vulnerabilityThreshold?: components["schemas"]["VulnerabilityThreshold"];
             retentionDays?: number;
         };
@@ -6933,14 +7657,14 @@ export interface components {
             };
         };
         RunListItem: {
-            id?: string;
+            id: string;
             importedReportId?: string | null;
             externalTestId?: string | null;
             /** @description Redacted external report metadata encoded as JSON */
             importMetadata?: string;
             suiteBatchId?: string | null;
             /** @enum {string} */
-            status?: "pending" | "running" | "passed" | "failed" | "error" | "skipped";
+            status: "pending" | "running" | "passed" | "failed" | "error" | "skipped";
             targetUrl?: string;
             environment?: string;
             browser?: string;
@@ -6979,7 +7703,7 @@ export interface components {
             browserCloudResult?: components["schemas"]["BrowserCloudResult"] | null;
         };
         RunDetail: components["schemas"]["RunListItem"] & {
-            qualityVerdict?: components["schemas"]["QualityVerdict"];
+            qualityVerdict: components["schemas"]["QualityVerdict"];
             stepResults?: components["schemas"]["StepResult"][];
             healSuggestions?: components["schemas"]["HealSuggestion"][];
             analysis?: components["schemas"]["RunAnalysis"] | null;
@@ -7683,13 +8407,97 @@ export interface components {
             expectedVersion: number;
         };
         ReleaseInput: {
+            projectId?: string | null;
+            name: string;
+            description?: string | null;
+            /** Format: date-time */
+            targetDate?: string | null;
+            /** @enum {string} */
+            status?: "draft" | "active" | "archived";
+        };
+        ReleasePatch: {
+            /** Format: date-time */
+            expectedUpdatedAt?: string;
+            projectId?: string | null;
             name?: string;
             description?: string | null;
             /** Format: date-time */
             targetDate?: string | null;
             /** @enum {string} */
             status?: "draft" | "active" | "released" | "archived";
+        } | {
+            /** Format: date-time */
+            expectedUpdatedAt?: string;
+            /** @description Set null to disable the gate. Supply a commit with a null reportId to require evidence before approval. Any pinned report must match the exact normalized commit and workspace. */
+            securityGate: {
+                commitSha: string;
+                reportId: string | null;
+            } | null;
         };
+        ReleaseRecord: {
+            id: string;
+            workspaceId: string;
+            userId: string;
+            projectId: string | null;
+            name: string;
+            description: string | null;
+            /** Format: date-time */
+            targetDate: string | null;
+            /** @enum {string} */
+            status: "draft" | "active" | "released" | "archived";
+            securityCommitSha: string | null;
+            securityReportId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ReleaseSummary: components["schemas"]["ReleaseRecord"] & {
+            _count: {
+                testPlans: number;
+                requirements: number;
+            };
+        };
+        ReleaseDetail: components["schemas"]["ReleaseRecord"] & {
+            plans: {
+                [key: string]: unknown;
+            }[];
+            requirements: {
+                [key: string]: unknown;
+            }[];
+            readiness: {
+                total: number;
+                passed: number;
+                failed: number;
+                blocked: number;
+                skipped: number;
+                retest: number;
+                untested: number;
+                pending: number;
+                stale: number;
+                requirements: number;
+                uncoveredRequirements: number;
+                /** @description Requires at least one selected case, current passes for every case in non-archived plans, passing coverage for every active requirement and a passing security gate when enabled. */
+                ready: boolean;
+            };
+            securityGate: components["schemas"]["ReleaseSecurityGate"];
+        };
+        /** @description Null when disabled. Only a passed gate satisfies the security requirement. The pinned report keeps its threshold at import time. */
+        ReleaseSecurityGate: {
+            commitSha: string;
+            reportId: string | null;
+            /** @enum {string} */
+            status: "missing" | "invalid" | "mismatch" | "reported" | "passed" | "failed";
+            report: {
+                name: string;
+                /** Format: date-time */
+                createdAt: string;
+                format: components["schemas"]["SecurityReportFormat"];
+                threshold: components["schemas"]["VulnerabilityThreshold"];
+                blocking: number;
+                total: number;
+            } | null;
+        } | null;
         TestPlanInput: {
             name?: string;
             description?: string | null;
@@ -9152,6 +9960,7 @@ export interface components {
             /** @default 80 */
             minimumScore: number;
         };
+        /** @description Passive ZAP baseline scan input. The self-hosted administrator must configure zap-baseline.py and explicitly allow the target origin for this workspace. */
         QualityZapInput: {
             /** Format: uri */
             targetUrl: string;
@@ -9159,6 +9968,20 @@ export interface components {
             maximumRisk: number;
             /** @constant */
             authorized: true;
+        };
+        /** @description Active ZAP full-scan input for a self-hosted installation. The target must be the credential-free HTTP(S) root URL of an administrator-allowlisted origin, without a query or fragment. The scan covers the whole approved origin and may send attack payloads, submit forms, or change data. Both authorization acknowledgements are required. */
+        QualityZapActiveInput: {
+            /**
+             * Format: uri
+             * @description Root URL of the approved origin, such as https://staging.example.test/.
+             */
+            targetUrl: string;
+            /** @default 1 */
+            maximumRisk: number;
+            /** @constant */
+            authorized: true;
+            /** @constant */
+            activeAuthorized: true;
         };
         QualityLabJobInput: {
             name: string;
@@ -9190,11 +10013,16 @@ export interface components {
             /** @constant */
             kind: "zap";
             input: components["schemas"]["QualityZapInput"];
+        } | {
+            name: string;
+            /** @constant */
+            kind: "zap-active";
+            input: components["schemas"]["QualityZapActiveInput"];
         };
         QualityLabJob: components["schemas"]["PlatformRecord"] & ({
             data: {
                 /** @enum {string} */
-                jobKind?: "fuzz" | "mutation-fixture" | "mutation-adapter" | "localization" | "upgrade" | "zap";
+                jobKind?: "fuzz" | "mutation-fixture" | "mutation-adapter" | "localization" | "upgrade" | "zap" | "zap-active";
                 cancelRequested?: boolean;
                 startedAt?: string;
                 finishedAt?: unknown;
@@ -9217,6 +10045,11 @@ export interface components {
         });
         QualityLabCapabilities: {
             zap: {
+                configured: boolean;
+                engine: string;
+            };
+            /** @description Self-hosted ZAP full-scan CLI configuration receipt; availability is checked at execution. */
+            zapActive: {
                 configured: boolean;
                 engine: string;
             };
@@ -12657,6 +13490,20 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The report exceeds the size or snapshot limit. Split the results into smaller batches. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The database is busy. No partial import was saved. Retry with the same payload and report ID. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     importJUnitResults: {
@@ -12703,6 +13550,20 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             /** @description Conflicting report identity */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The report exceeds the size or snapshot limit. Split the results into smaller batches. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The database is busy. No partial import was saved. Retry with the same payload and report ID. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13559,9 +14420,534 @@ export interface operations {
             };
         };
     };
-    listSecurityReports: {
+    updateSecurityPolicy: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated workspace policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityPolicy"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listSecurityDefects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per linked finding index in this report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        defects: components["schemas"]["SecurityDefect"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSecurityDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Zero-based position in the retained findings array */
+                    index: number;
+                    assigneeId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Existing defect with its assignment unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDefect"];
+                };
+            };
+            /** @description Assigned workspace defect */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDefect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateSecurityDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    /** @enum {string} */
+                    status: "open" | "in_progress" | "resolved";
+                    assigneeId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated defect and new version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDefect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another editor changed the defect. Refresh before retrying. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewSecurityGuidance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Local guidance, permitted evidence and current provider destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityGuidancePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestSecurityGuidance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    workspaceId: string;
+                    version: number;
+                    /** @constant */
+                    consent: true;
+                    provider: components["schemas"]["SecurityGuidanceProvider"];
+                    model: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Suggested review and verification steps selected from approved text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reason: string;
+                        action: string;
+                        verification: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Workspace */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cloud request rate or monthly usage limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Could not obtain valid guidance */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description AI connection unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateHostedSecurityGuidanceConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    workspaceId: string;
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Workspace preference saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        ok: true;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Hosted consent is unavailable on self-hosted deployments */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Workspace changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSecurityAdvisories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Advisory data or an explicit unavailable status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityAdvisoryLookup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getNavbarActivity: {
+        parameters: {
+            query?: {
+                /** @description Set to 1 to omit notifications */
+                runsOnly?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active runs and optional notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavbarActivity"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listSecuritySboms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 20 recent snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sboms: components["schemas"]["SecuritySbomOverview"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    importSecuritySbom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    commitSha?: string;
+                    /** @description CycloneDX JSON document */
+                    report: Record<string, never>;
+                };
+            };
+        };
+        responses: {
+            /** @description Inventory stored without a vulnerability verdict */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySbomDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description SBOM exceeds the request size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSecuritySbom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inventory detail without package coordinates or raw SBOM */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySbomDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    lookupSecuritySbomAdvisories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    index: number;
+                    /** @constant */
+                    authorized: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Exact advisory matches or an explicit unavailable status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySbomAdvisoryLookup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSecuritySbomComponentCoordinate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exact coordinate for review or an unsupported status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "available" | "unsupported";
+                        index: number;
+                        name?: string;
+                        version?: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSecurityReports: {
+        parameters: {
+            query?: {
+                report?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13580,6 +14966,10 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     submitSecurityReport: {
@@ -13591,15 +14981,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    name: string;
-                    /** @enum {string} */
-                    format: "sarif" | "npm-audit";
-                    commitSha?: string;
-                    report: {
-                        [key: string]: unknown;
-                    };
-                };
+                "application/json": components["schemas"]["SecurityReportSubmission"];
             };
         };
         responses: {
@@ -13646,9 +15028,264 @@ export interface operations {
                             /** Format: date-time */
                             createdAt: string;
                             security: components["schemas"]["ResponseSecurityReport"];
+                            /** @description Whether the run has complete evidence for a test run assessment. */
+                            eligible: boolean;
                         }[];
                     };
                 };
+            };
+        };
+    };
+    securityScanCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace target inventory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                        targets: components["schemas"]["SecurityScanTarget"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listSecurityScans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scan history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scans: components["schemas"]["SecurityScan"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createSecurityScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    targetId: string;
+                    /** @description Opaque target revision from capabilities. A stale value requires fresh confirmation. */
+                    targetConfigHash?: string;
+                    /** @constant */
+                    authorized: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Queued scan */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scan: components["schemas"]["SecurityScan"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Target changed since confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSecurityScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace scan detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scan: components["schemas"]["SecurityScan"];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    cancelSecurityScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Cancellation requested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scan: components["schemas"]["SecurityScan"];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Scan state or version changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listSecurityScanSchedules: {
+        parameters: {
+            query?: {
+                /** @description Use nextCursor from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace schedules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Omitted on the last page. */
+                        nextCursor?: string;
+                        records: components["schemas"]["SecurityScanSchedule"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSecurityScanSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityScanScheduleCreate"];
+            };
+        };
+        responses: {
+            /** @description Created schedule */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityScanSchedule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Target changed since confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateSecurityScanSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityScanScheduleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated schedule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityScanSchedule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Schedule version or target configuration changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -14465,7 +16102,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseSummary"][];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -14505,7 +16142,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseRecord"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -14543,7 +16180,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseDetail"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -14611,7 +16248,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReleaseInput"];
+                "application/json": components["schemas"]["ReleasePatch"];
             };
         };
         responses: {
@@ -14621,7 +16258,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReleaseDetail"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -25524,7 +27161,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Completed */
+            /** @description Quality job created; read its status and result at the job endpoint. */
             201: {
                 headers: {
                     [name: string]: unknown;

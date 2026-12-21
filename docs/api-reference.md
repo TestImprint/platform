@@ -859,6 +859,122 @@ Each resource is scoped to the active workspace. Managing releases and test plan
 
 Flow steps support a nested `api` request definition with status, JSON, schema and XML assertions, plus captures for request chaining. Use `api.assertions.xml` for XPath checks, `api.assertions.namespaces` for prefix mappings and `api.assertions.soapFault` to require a SOAP response with (`expect`) or without (`reject`) a fault. Omit the fault setting for automatic detection. HTTP status checks still apply. See [API testing](api-testing) and the `ApiRequestDefinition` OpenAPI schema. A flow dispatch accepts `deviceProfileId`; suite execution profiles accept `deviceProfileIds`. Run details include captured definition/device provenance, and API step results include redacted request/response evidence. Encrypted environment snapshots are internal execution data and are not returned by run endpoints.
 
+## Security reports and release gates
+
+Cloud and self-hosted workspaces support the routes below unless a route says otherwise. API keys need `read` for reads and the listed scope for writes. Session-only actions require a signed-in user. Browser clients can send `X-Workspace` with the expected workspace ID to receive `409` if another tab has changed workspaces.
+
+### Import and read evidence
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/quality/policy` | Read the workspace policy, including the current checks and vulnerability threshold. |
+| `PUT /api/quality/security-policy` | Requires `quality:manage` and `admin` scope. Send one or more of `securityMode`, `securityChecks` and `vulnerabilityThreshold`. Omitted settings stay unchanged. |
+| `GET /api/quality/security-runs` | Read up to ten finalized runs with [response checks](quality-lab#automated-response-checks). Each entry includes `eligible` for test run assessments and the checks recorded under the policy saved when the run was queued. |
+| `POST /api/quality/security-sboms` | Requires `runs:execute` and `write` scope. Submit `{name,commitSha?,report}` with a CycloneDX 1.6 or 1.7 JSON document of at most 4 MiB. Returns an inventory snapshot with `status: "reported"`; it cannot pass a vulnerability or release gate. |
+| `GET /api/quality/security-sboms`, `GET /api/quality/security-sboms/:id` | Read recent inventory summaries or one redacted component list in the active workspace. Raw SBOM data and exact package coordinates are omitted. |
+| `GET /api/quality/security-sboms/:id/components/:index` | Session only; requires `runs:execute`. Reveal one exact stored npm name and version locally so a reviewer can decide whether to send it to OSV. |
+| `POST /api/quality/security-sboms/:id/advisories` | Session only; requires `runs:execute`. Send `{index,authorized:true}` to look up one exact supported npm package version in OSV. Returns advisory IDs or an explicit unavailable/partial status. This does not change any saved verdict. |
+| `POST /api/quality/security-reports` | Requires `runs:execute` and `write` scope. Submit an [assessment](quality-lab#assess-recorded-responses) or [existing report](quality-lab#vulnerability-reports) as JSON with `name`, `format` and `report`. Use the exact commit for release approval. |
+| `GET /api/quality/security-reports?report=<id>` | Returns the current `threshold` and the latest 20 `reports`, newest first. The optional `report` parameter appends a specific older summary. An invalid ID returns `400`. An unknown ID or one from another workspace returns `404`. |
+| `GET /api/navbar/activity` | Session only. Notifications include up to five `security` entries for failed imports in the last seven days. Each links to `/dashboard/security?report=<id>`. Open and in-progress security assignments link the assignee to the original report and zero-based `finding` index. Add `?runsOnly=1` to omit notifications. |
+
+For example, this request body enables reporting for two response checks and fails imported reports containing high or critical findings.
+
+```json
+{"securityMode":"report","securityChecks":["https","nosniff"],"vulnerabilityThreshold":"high"}
+```
+
+`securityMode` accepts `off`, `report` or `enforce`. Choose one or more distinct checks from `https`, `nosniff`, `csp`, `referrer`, `hsts`, `framing`, `coop` and `no-store`. The defaults remain `off` with `https`, `nosniff` and `csp` selected. The assessment and report threshold accepts `report`, `critical`, `high`, `moderate` or `low`. Cloud excludes general `PUT /api/quality/policy` and Quality Lab jobs. Security policy, defect and guidance requests have a 4 KiB body limit.
+
+### Submit a security report
+
+Use a name of 1–100 characters. The optional top-level `commitSha` accepts 7–64 hexadecimal characters. Omit it for `run-checks`, which takes its commit from the run. Each format uses a different `report` value.
+
+| `format` | `report` |
+| --- | --- |
+| `run-checks` | An object containing only `runId`. The server reads the recorded checks from an eligible, passed browser or API run in this workspace. |
+| `har` | A browser-generated summary with `profile` (`web`, `api` or `sensitive`), `scopeVersion`, `scopeKey`, `documents`, `apiResponses` and `checks`. Keep the HAR file local. |
+| `nessus` | An XML string containing one Nessus v2 report with at least one item per host and up to 20,000 items. The server counts each plugin once at its highest severity. |
+| `sarif` or `npm-audit` | A JSON object containing a SARIF 2.1.0 or npm audit v2 report. |
+
+For example, use a run ID from `GET /api/quality/security-runs` with `eligible: true`.
+
+```json
+{"name":"Checkout staging","format":"run-checks","report":{"runId":"run_id"}}
+```
+
+Response assessments require 1–20,000 responses. For HAR, send one row per profile check with `id`, `passed`, `failed` and `unavailable`. Counts must cover exactly the applicable responses, with zero unavailable. The server validates the submitted counts without contacting the site. The raw capture stays in the browser.
+
+The browser sends `scopeVersion: 4` for HAR summaries. The `scopeKey` is a 64-character lowercase hex digest that counts each occurrence of a selected request, regardless of order. Send `null` for `scopeKey` if any selected request or a recorded redirect leading to it has a query, has a body or might have a body. Summaries with a null key, version 2 or 3, or no version still receive a threshold decision. They cannot establish a comparison.
+
+For `run-checks`, the server uses the recorded scope from the run. Comparisons require `scopeVersion: 4` and `observedScope`. The runner checks every request in a redirect chain, including the first and last requests. It omits the digest if any request has a query, has a body or might have a body. The comparison data excludes query values and request bodies. A query in the run’s starting URL also prevents comparison. Runs with version 3 or earlier evidence remain eligible for threshold decisions when their checks are complete.
+
+Imported files must fit within 4 MiB. The encoded JSON request limit is 4 MiB plus 4 KiB, including escaped XML and metadata. A successful submission returns `201` even when the threshold fails. Use `status` (`passed`, `failed` or `reported`), `threshold` and `blocking` to decide how CI proceeds. Each summary keeps its original decision and severity counts. The server retains up to 100 redacted finding labels. `truncated` indicates that additional findings contributed to the totals.
+
+Nessus summaries include `hostCount` and each plugin’s `affectedHosts` count. Response assessments include `assessment` with the profile, response counts, `checkedRules` and `passedRules`. Each failed rule appears once in `findings` with a `failedResponses` count.
+
+Nessus plugin summaries also retain up to 20 exact CVE IDs from the report's `<cve>` elements. `cvesTruncated` marks a plugin with more IDs. Native network scan reports use `format: "network"`; they are generated by the scan worker and cannot be submitted through `POST /api/quality/security-reports`. `coverageComplete: false` means a port or TLS check was unavailable, so the result cannot pass or establish resolved findings.
+
+`GET /api/security-advisories/:reportId/:index` looks up the exact CVE IDs in one saved Nessus finding against the [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities). It requires a signed-in user session and returns bounded NVD CVSS and CISA KEV references, a lookup status and fetch time. The call is on demand and sends only the retained CVE IDs to NVD. External lookup failures return `unavailable` or `rate_limited`; they never alter the saved report or its threshold decision.
+
+The advisory endpoint charges only outbound requests against its rolling 30-second limits. Each workspace can use up to half the process limit. A local `rate_limited` result includes `retryAfterSeconds` and does not block a different workspace from requesting the same reference.
+
+The Security page compares complete reports with matching names, formats and workspace-specific `coverageKey` values. Each retained finding needs a unique `fingerprint`. A missing key, ambiguous match or truncated report leaves changes unclassified. The browser builds comparisons and evidence exports locally.
+
+### Native network scans and schedules
+
+These routes are available on self-hosted appliances. Reads require workspace access and API key `read` scope. Launching a scan or changing a schedule requires `runs:execute`, `quality:manage` and API key `admin` scope. Administrators configure exact targets with `QUALITY_LAB_NETWORK_TARGETS`; callers select only a target ID and cannot submit a host or port list. See [Native network scans](quality-lab#native-network-scans) and [Recurring network scans](security-scan-schedules).
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/quality/security-scans/capabilities` | Return `{ enabled, targets }` with each approved target's ID, name, host and ports. |
+| `GET /api/quality/security-scans` | Return the 50 most recent scan jobs in this workspace. |
+| `POST /api/quality/security-scans` | Send `{"targetId":"staging","authorized":true}`. Returns the queued scan with `201`. |
+| `GET /api/quality/security-scans/:id` | Return one scan with port observations, TLS status and findings when available. |
+| `POST /api/quality/security-scans/:id/cancel` | Send the scan's current `version` to cancel a queued or running scan. |
+| `GET /api/quality/security-schedules` | Return up to 200 recurring scan schedules. |
+| `POST /api/quality/security-schedules` | Send `{"targetId":"staging","intervalHours":24,"authorized":true}` and optional `name`. |
+| `PATCH /api/quality/security-schedules/:id` | Send the current `version` plus a changed field. Resuming or changing a target requires `authorized:true`. |
+
+Network scan jobs expose `queued`, `running`, `completed`, `failed` or `canceled` status. A completed job links to its redacted Security report through `reportId`. Its private detail includes the approved IP addresses and observed ports. The report's threshold is frozen when the scan completes. Native reports do not carry a commit SHA for release evidence.
+The report uses a stable alias for its name so an administrator's target display name cannot reveal an IP address through the redacted report endpoint. Scan history retains the configured display name for workspace members.
+
+### Assign a finding
+
+Use the zero-based `index` in the selected summary's `findings` array. Pick a current member ID from `GET /api/quality/assignees`. Writes require `defects:manage` and `write` scope.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/security-defects/:reportId` | Returns `defects` with `id`, `index`, `version`, `status` and `assigneeId` for each linked finding. |
+| `POST /api/security-defects/:reportId` | Send `{"index":0,"assigneeId":"member_id"}`. A new workspace defect returns `201`. An existing one returns `200` and keeps its assignment and status. |
+| `PATCH /api/security-defects/:reportId/:index` | Send `{"version":1,"status":"in_progress","assigneeId":"member_id"}`. Valid states are `open`, `in_progress` and `resolved`. On `409`, reload the defect and review the intervening edit. |
+
+Matching report names, formats and fingerprints reuse the same defect in a workspace. Older findings without a fingerprint use the report ID and index. Defect changes stay in TestImprint and leave the original threshold decision intact.
+
+### Preview and request guidance
+
+These endpoints require a browser session. Cloud writes require an `Origin` matching the configured app URL.
+
+1. `GET /api/security-guidance/:reportId/:index` returns local guidance without contacting an AI provider. The preview includes the report `version`, `evidence`, `local` text, `destination` and Cloud `pilot` status. A null destination means only local guidance is available.
+2. On Cloud, the owner can use `PUT /api/security-guidance/consent` with `{"workspaceId":"workspace_id","enabled":true}` to opt in, or `false` to withdraw. This requires `workspace:manage` and a primary sign-in session. SSO sessions cannot change this setting. Pilot availability and usage limits still apply.
+3. With `runs:review` and explicit approval for this request, send `POST /api/security-guidance/:reportId/:index` with `workspaceId`, `consent: true`, the preview's `version` and the exact `provider` and `model` from `destination`. The only finding data shared are format, severity and category. The response contains `reason`, `action` and `verification`. Refresh the preview after a change conflict (`409`). Cloud returns `429` when the request rate or monthly limit is reached.
+
+### Require a passing report for a release
+
+`GET /api/releases` includes `securityCommitSha` and `securityReportId` on each release. `GET /api/releases/:id` and a successful `PATCH` also return `securityGate` and `readiness`. Gate changes and approval require a user session with both `planning:write` and `quality:manage`. These requirements also apply when reopening a locked release.
+
+Send `securityGate` separately from other release changes in `PATCH /api/releases/:id`. Use the ID returned by the report import. Include the reviewed release’s `updatedAt` as `expectedUpdatedAt` on edits and approvals to reject stale requests with `409`.
+
+```json
+{"securityGate":{"commitSha":"abcdef1","reportId":"report_id"}}
+```
+
+The report must belong to the workspace and match the full submitted commit value after case normalization (7–64 hexadecimal characters). Prefix matches fail with `400`. Set `reportId` to `null` to require evidence while waiting for CI. Send `{"securityGate":null}` to disable the requirement on an editable release.
+
+When enabled, `securityGate` includes the commit, report ID, status and a report summary when available. A `passed` gate satisfies the requirement. The states `missing`, `mismatch`, `invalid`, `reported` and `failed` block approval. Later imports and threshold changes leave pinned evidence unchanged. Review and pin the replacement explicitly.
+
+`readiness.ready` also requires at least one selected case, current passing evidence for every case in non-archived plans and passing coverage for each active requirement. Approve with a separate `{"status":"released"}` patch. A concurrent release edit or unmet requirement returns `409`. The audit log records gate changes as `release.security.changed` and gated approvals as `release.security.approved`.
+
 ## Platform Workbench and operational engines
 
 All endpoints below are scoped to the authenticated workspace. Safe reads require
@@ -874,10 +990,14 @@ input schemas, discriminated job kinds, capability receipts and binary responses
 | BrowserStack Local and evidence | `POST /api/browser-cloud/providers/:id/local/verify`, `POST /providers/:id/local/:localId/disconnect`, `POST /runs/:id/sync`, `GET /runs/:id/artifacts/:kind` | Operator-started tunnels are verified explicitly; artifacts use authenticated routes and are withheld after sensitive input. Video limit 40 MiB; text limit 4 MiB. |
 | Data assertions and protocols | `GET /api/data-streams`, `POST /connections`, `POST /connections/:id/probe`, `POST /checks`, `POST /jobs`, `GET /jobs/:id`, `POST /jobs/:id/cancel` | Real SQLite/PostgreSQL reads, WebSocket/SSE/gRPC/GraphQL subscription observations, leased jobs, cancellation and bounded evidence. |
 | Quality engines | `GET /api/quality-lab`, `POST /pairwise`, `POST /coverage/import`, `POST /mutations/import`, `POST /security/import`, `POST /jobs`, `GET /jobs/:id`, `POST /jobs/:id/cancel` | Real observed gates; unavailable engines fail explicitly. Upgrade/ZAP/external mutation jobs require both `runs:execute` and `quality:manage` in addition to run scope. |
-| Vulnerability reports | `GET /api/quality/security-reports`, `POST /api/quality/security-reports` | Submit an existing report with `name`, `format` (`sarif` or `npm-audit`), `report` (JSON object) and optional `commitSha`. Requires `runs:execute` and write scope. A successful upload returns 201 even for a failed threshold. Use the returned `status`, `threshold` and `blocking` in [CI](quality-lab#vulnerability-reports). |
-| Security policy | `GET /api/quality/security-runs`, `PUT /api/quality/policy` | Read the ten latest assessments. Change `securityMode`, `securityChecks` or `vulnerabilityThreshold` with `quality:manage` and admin scope. [Run checks](quality-lab#automated-response-checks) use the policy frozen at queue time. |
 | Pest mutation reporter | `GET /api/quality-lab/mutations/pest-reporter` | Bounded PHP source text; authenticated download. |
 | Operations | `/api/platform-ops` | Git definition manifests/drafts, durable integration outbox and replay, runner fleet planning, key rotation, backups/drills, regional journey SLOs and maintenance. See [Platform operations](./platform-ops.md) for complete endpoint list and adapter configuration. |
+
+`GET /api/quality-lab` returns separate `capabilities.zap` and `capabilities.zapActive` receipts, each with `configured` and `engine`. A configured receipt is not proof that the installed scanner is available. The shipped appliance does not bundle ZAP; operators must install and verify it in the job execution environment. The `zap` job requires a `zap-baseline.py` command; existing custom commands must be migrated. Both ZAP job commands must invoke their matching script directly, or after a Python or Node interpreter; shell and Docker wrappers are rejected. Command validation does not attest binary provenance.
+
+On a self-hosted installation, `POST /api/quality-lab/jobs` accepts an active web scan as `{"name":"Staging web scan","kind":"zap-active","input":{"targetUrl":"https://staging.example.test/","maximumRisk":1,"authorized":true,"activeAuthorized":true}}`. The caller needs `runs:execute`, `quality:manage`, and run API scope. An administrator must configure `QUALITY_LAB_ZAP_ACTIVE_COMMAND` and allow that exact origin in `QUALITY_LAB_ZAP_ACTIVE_ALLOWED_ORIGINS`. The target must be its credential-free HTTP(S) root URL, without a subpath, query or fragment: the scan covers the whole origin. Each acknowledgement must be literal `true`; extra input fields are rejected. Hosted installations do not expose this job.
+
+The operator must run ZAP against a dedicated staging system, scope its context, and restrict scanner network egress to the approved target outside TestImprint. Active payloads may submit forms or change data. The command is stopped after five minutes; the job lease is five and a half minutes. A fresh valid report is required. A zero-alert traditional ZAP JSON report has a failed, inconclusive gate because target request coverage is unverified. Active rules may find XSS and SQL injection in reachable inputs, but a passing gate does not prove complete coverage. See [ZAP web application scans](quality-lab.md#zap-web-application-scans) for setup and limits.
 
 `RunDispatch.browserCloudTargetId` selects a verified cloud browser target.
 Suite execution profiles support `browserCloudTargetIds` for a matrix. The returned

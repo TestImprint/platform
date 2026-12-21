@@ -31,9 +31,9 @@ const server = createServer((request, response) => {
 try {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = "http://127.0.0.1:" + server.address().port;
-  const collect = async (name, code, target = url) => {
+  const collect = async (name, code, target = url, build = "0.2.0-abc1234") => {
     const path = join(folder, name);
-    const result = await run(process.execPath, ["scripts/support-bundle.mjs", target, "0.2.0-abc1234", path]).catch(e => e);
+    const result = await run(process.execPath, ["scripts/support-bundle.mjs", target, build, path]).catch(e => e);
     assert.equal(result.code ?? 0, code);
     assert.doesNotMatch(result.stdout + result.stderr, /secret|127\.0\.0\.1/);
     if (code === 2) return;
@@ -45,6 +45,9 @@ try {
   await collect("refuse", 2, url + "/?password=secret");
   await collect("refuse", 2, "https://user:secret@localhost/");
   await collect("refuse", 2, "http://example.test");
+  for (const label of ["1.0.0-rc.0-abc1234", "1.0.0-rc.01-abc1234", "1.0.0-rc.1", "1.0.0-rc.1-abc1234/secret"]) {
+    await collect("refuse", 2, url, label);
+  }
   assert.equal(requests.length, 0);
   const report = await collect("failed", 1);
   assert.equal(report.health.uptimeSeconds, 8);
@@ -53,6 +56,9 @@ try {
   assert.equal(report.readiness.queue.expired, null);
   mode = "healthy";
   await collect("success", 0);
+  for (const label of ["1.0.0-rc.1-a3ecb50", "1.0.0-rc.12-abc1234-abcd0123", "1.0.0-abc1234-abcd0123"]) {
+    assert.equal((await collect(label, 0, url, label)).operatorReportedBuild, label);
+  }
   await collect("failed", 2);
   assert.deepEqual(JSON.parse(await readFile(join(folder, "failed"), "utf8")), report);
   mode = "large";
