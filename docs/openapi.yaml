@@ -3760,6 +3760,137 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Conflicting edit, locked scope, or readiness not satisfied
+  /api/test-plan-templates:
+    get:
+      tags: [Test cases]
+      operationId: listTestPlanTemplates
+      summary: List the 200 most recently updated manual plan templates
+      parameters:
+        - { name: projectId, in: query, description: Project id or none for unassigned templates, schema: { type: string } }
+      responses:
+        "200":
+          description: Template summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PlanTemplateSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Test cases]
+      operationId: createTestPlanTemplate
+      summary: Save case assignments or copy them from a test plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [name, cases]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 180 }
+                    projectId: { type: [string, "null"] }
+                    cases: { $ref: "#/components/schemas/PlanTemplateAssignments" }
+                    sourcePlanId: false
+                - type: object
+                  additionalProperties: false
+                  required: [name, sourcePlanId]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 180 }
+                    projectId: { type: [string, "null"] }
+                    sourcePlanId: { type: string }
+                    cases: false
+      responses:
+        "201": { $ref: "#/components/responses/PlanTemplate" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Source selection is no longer available }
+  /api/test-plan-templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Test cases]
+      operationId: getTestPlanTemplate
+      summary: Preview current case revisions, assignments and run history
+      responses:
+        "200": { $ref: "#/components/responses/PlanTemplate" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Test cases]
+      operationId: updateTestPlanTemplate
+      summary: Replace the name and defaults for future runs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, version, cases]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 180 }
+                version: { type: integer, minimum: 1 }
+                cases: { $ref: "#/components/schemas/PlanTemplateAssignments" }
+      responses:
+        "200": { $ref: "#/components/responses/PlanTemplate" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Template changed since preview }
+  /api/test-plan-templates/{id}/runs:
+    post:
+      tags: [Test cases]
+      operationId: launchTestPlanTemplate
+      summary: Freeze all previewed cases in an independent manual execution
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, version, cases]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 180 }
+                releaseId: { type: [string, "null"] }
+                version: { type: integer, minimum: 1 }
+                cases:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [testCaseId, assigneeId, definitionHash]
+                    properties:
+                      testCaseId: { type: string }
+                      assigneeId: { type: [string, "null"] }
+                      definitionHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+      responses:
+        "201":
+          description: Active test plan with frozen cases, as returned by GET /api/test-plans/{id}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, templateId, name, status, cases, readiness]
+                properties:
+                  id: { type: string }
+                  templateId: { type: string }
+                  name: { type: string }
+                  status: { type: string }
+                  cases: { type: array, items: { type: object } }
+                  readiness: { type: object }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Template or case revisions changed or release is locked }
   /api/test-plans:
     get:
       tags:
@@ -12893,6 +13024,11 @@ components:
         `/api/connectors/*` endpoints.
 
   responses:
+    PlanTemplate:
+      description: Template with current preview and all originating runs
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PlanTemplateDetail" }
     OwnershipSuccess:
       description: Ownership action recorded.
       content:
@@ -13411,6 +13547,7 @@ components:
         suites: { type: integer }
         testCases: { type: integer }
         releases: { type: integer }
+        testPlanTemplates: { type: integer, description: Included in the project directory and bulk assignment and deletion counts. }
         requirements: { type: integer }
     ProjectUpdate:
       type: object
@@ -13486,11 +13623,11 @@ components:
         kinds:
           type: array
           minItems: 1
-          maxItems: 5
+          maxItems: 6
           uniqueItems: true
           items:
             type: string
-            enum: [ tests, suites, testCases, releases, requirements ]
+            enum: [ tests, suites, testCases, releases, testPlanTemplates, requirements ]
         revision:
           type: string
           description: Revision from a preview for the same workspace, project and item types.
@@ -14847,6 +14984,75 @@ components:
             - active
             - released
             - archived
+    PlanTemplateAssignments:
+      type: array
+      description: One assignment per distinct test case
+      minItems: 1
+      maxItems: 500
+      items:
+        type: object
+        additionalProperties: false
+        required: [testCaseId, assigneeId]
+        properties:
+          testCaseId: { type: string }
+          assigneeId: { type: [string, "null"] }
+    PlanTemplateSummary:
+      type: object
+      required: [id, name, projectId, version, updatedAt, caseCount, runCount]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        projectId: { type: [string, "null"] }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        caseCount: { type: integer }
+        runCount: { type: integer }
+    PlanTemplateDetail:
+      allOf:
+        - $ref: "#/components/schemas/PlanTemplateSummary"
+        - type: object
+          required: [cases, runs]
+          properties:
+            cases:
+              type: array
+              items:
+                type: object
+                required: [testCaseId, title, assigneeId, available, assigneeAvailable, definitionHash]
+                properties:
+                  testCaseId: { type: string }
+                  title: { type: string }
+                  assigneeId: { type: [string, "null"] }
+                  available: { type: boolean }
+                  assigneeAvailable: { type: boolean }
+                  definitionHash: { type: [string, "null"] }
+            runs:
+              type: array
+              items:
+                type: object
+                required: [id, name, createdAt, status, release, results]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  createdAt: { type: string, format: date-time }
+                  status: { type: string }
+                  release:
+                    type: [object, "null"]
+                    required: [id, name]
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                  results:
+                    type: object
+                    description: Counts of recorded outcomes, independent of live readiness
+                    required: [total, passed, failed, blocked, skipped, retest, untested]
+                    properties:
+                      total: { type: integer }
+                      passed: { type: integer }
+                      failed: { type: integer }
+                      blocked: { type: integer }
+                      skipped: { type: integer }
+                      retest: { type: integer }
+                      untested: { type: integer }
     TestPlanInput:
       type: object
       properties:

@@ -14,9 +14,11 @@ const migrated = spawnSync(process.execPath, [resolve("node_modules/prisma/build
 assert.equal(migrated.status, 0, migrated.stderr || migrated.stdout);
 const { prisma } = await import("../src/server/db.ts");
 const { releaseRoutes, testPlanRoutes, requirementRoutes } = await import("../src/server/routes/releases.ts");
+const { testPlanTemplateRoutes } = await import("../src/server/routes/test-plan-templates.ts");
 const { createSessionToken } = await import("../src/server/auth.ts");
 const { freezeFlowDefinition } = await import("../src/server/definitions.ts");
 const app = new Hono().route("/api/releases", releaseRoutes).route("/api/test-plans", testPlanRoutes).route("/api/requirements", requirementRoutes);
+app.route("/api/test-plan-templates", testPlanTemplateRoutes);
 app.onError((error, c) => error instanceof HTTPException ? c.json({ error: error.message }, error.status) : c.json({ error: error.message }, 500));
 try {
   const owner = await prisma.user.create({ data: { email: "owner@release.test", password: "unused", workspace: "Release" } });
@@ -181,6 +183,168 @@ try {
   assert.equal((await request(`/api/test-plans/${plan.id}`, "PATCH", { status: "active" }, "editor")).status, 403);
   const empty = await successful("/api/releases", "POST", { name: "Unused draft" });
   assert.equal((await request(`/api/releases/${empty.id}`, "DELETE")).status, 204);
+
+  const templates = "/api/test-plan-templates";
+  async function expectError(status, path, method, body, identity) {
+    const result = await request(path, method, body, identity);
+    assert.equal(result.status, status, `${method} ${path}: ${result.status} ${JSON.stringify(result.data)}`);
+  }
+  function launch(preview, name) {
+    return {
+      name, version: preview.version,
+      cases: preview.cases.map(({ testCaseId, assigneeId, definitionHash }) => ({ testCaseId, assigneeId, definitionHash })),
+    };
+  }
+
+  // Copy only the selection and assignments from a completed standalone plan.
+  const project = await prisma.project.create({ data: { workspaceId: workspace.id, name: "Payments", nameKey: "payments" } });
+  const copy = { name: "Payment regression", sourcePlanId: plan.id, projectId: project.id };
+  await expectError(401, templates, "GET", undefined, null);
+  await expectError(403, templates, "POST", copy, "viewer");
+  await expectError(404, templates, "POST", { name: copy.name, sourcePlanId: plan.id }, "outsider");
+  await expectError(404, `${templates}?projectId=${project.id}`, "GET", undefined, "outsider");
+  const template = await successful(templates, "POST", copy, "editor");
+  const templatePath = `${templates}/${template.id}`;
+  const runPath = `${templatePath}/runs`;
+  assert.equal(template.name, copy.name);
+  assert.equal(template.caseCount, 1);
+  assert.equal(template.runCount, 0);
+  assert.deepEqual(template.runs, []);
+  assert.deepEqual((await successful(`${templates}?projectId=${project.id}`)).map(t => t.id), [template.id]);
+  assert.deepEqual(await successful(`${templates}?projectId=none`), []);
+  assert.deepEqual(await successful(templates, "GET", undefined, "outsider"), []);
+  await expectError(404, templatePath, "GET", undefined, "outsider");
+  const preview = await successful(templatePath, "GET", undefined, "viewer");
+  assert.equal(preview.cases[0].testCaseId, testCase.id);
+  assert.equal(preview.cases[0].assigneeId, editor.id);
+  assert.equal(preview.cases[0].title, testCase.title);
+  assert.equal(preview.cases[0].available, true);
+  assert.equal(preview.cases[0].assigneeAvailable, true);
+  const buildOne = launch(preview, "Build 1");
+  const foreignRelease = await successful("/api/releases", "POST", { name: "Other release" }, "outsider");
+  const archived = await successful("/api/releases", "POST", { name: "Archived", status: "archived" });
+  await successful(`/api/releases/${release.id}`, "PATCH", { status: "released" });
+  const initialCount = await prisma.testPlan.count();
+  await expectError(403, runPath, "POST", buildOne, "viewer");
+  await expectError(404, runPath, "POST", buildOne, "outsider");
+  await expectError(404, runPath, "POST", { ...buildOne, releaseId: foreignRelease.id });
+  for (const releaseId of [release.id, archived.id]) {
+    await expectError(409, runPath, "POST", { ...buildOne, releaseId });
+  }
+  await expectError(400, runPath, "POST", { ...buildOne, cases: [{ ...buildOne.cases[0], assigneeId: outsider.id }] });
+  await expectError(409, runPath, "POST", { ...buildOne, cases: [{ ...buildOne.cases[0], testCaseId: automatedCase.id }] });
+  assert.equal(await prisma.testPlan.count(), initialCount, "a rejected launch must not create a plan");
+
+  buildOne.cases[0].assigneeId = owner.id;
+  const first = await successful(runPath, "POST", buildOne, "editor");
+  assert.equal(first.templateId, template.id);
+  assert.equal(first.name, buildOne.name);
+  assert.equal(first.status, "active");
+  assert.equal(first.releaseId, null);
+  assert.equal(first.cases[0].assigneeId, owner.id);
+  assert.equal(first.cases[0].definitionHash, preview.cases[0].definitionHash);
+  assert.equal(first.cases[0].status, "untested");
+  assert.equal(first.cases[0].notes, "");
+  assert.deepEqual(first.cases[0].stepResults, []);
+  assert.deepEqual(first.cases[0].evidence, []);
+  const firstPath = `/api/test-plans/${first.id}/cases/${first.cases[0].id}`;
+  assert.deepEqual(await successful(`${firstPath}/history`), []);
+  assert.equal((await successful(templatePath)).runs[0].results.untested, 1);
+  await successful(firstPath, "PATCH", { status: "failed", notes: "Payment declined" });
+
+  // The next launch must reject an outdated preview and freeze the new instructions.
+  await prisma.testCaseStep.update({ where: { id: firstStep.id }, data: { instruction: "Open express checkout" } });
+  await expectError(409, runPath, "POST", launch(preview, "Obsolete preview"));
+  const refreshed = await successful(templatePath);
+  assert.equal(refreshed.cases[0].assigneeId, editor.id, "a run override must not change template defaults");
+  assert.notEqual(refreshed.cases[0].definitionHash, preview.cases[0].definitionHash);
+  const second = await successful(runPath, "POST", { ...launch(refreshed, "Build 2"), releaseId: futureRelease.id });
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.releaseId, futureRelease.id);
+  assert.equal(second.cases[0].assigneeId, editor.id);
+  assert.equal(second.cases[0].definition.steps[0].instruction, "Open express checkout");
+  assert.equal(second.readiness.untested, 1);
+  const secondPath = `/api/test-plans/${second.id}/cases/${second.cases[0].id}`;
+  await successful(secondPath, "PATCH", { status: "passed", stepResults: [{ index: 0, status: "passed" }, { index: 1, status: "passed" }] });
+  assert.deepEqual((await successful(`/api/test-plans?projectId=${project.id}`)).map(p => p.id), [first.id]);
+  assert(!(await successful("/api/test-plans?projectId=none")).some(p => p.id === first.id));
+
+  // Replacing the defaults must leave both cycles, their recorded outcomes and the source intact.
+  const replacement = { testCaseId: automatedCase.id, assigneeId: null };
+  const edit = { name: "New regression scope", version: refreshed.version, cases: [replacement] };
+  await expectError(403, templatePath, "PATCH", edit, "viewer");
+  await expectError(404, templatePath, "PATCH", edit, "outsider");
+  await expectError(404, templatePath, "PATCH", { ...edit, cases: [{ ...replacement, testCaseId: otherCase.id }] });
+  assert.equal((await successful(templatePath)).version, refreshed.version, "an invalid edit must roll back its version change");
+  const changed = await successful(templatePath, "PATCH", edit, "editor");
+  assert.equal(changed.cases[0].testCaseId, automatedCase.id);
+  assert.equal(changed.version, refreshed.version + 1);
+  await expectError(409, templatePath, "PATCH", edit);
+  await expectError(409, runPath, "POST", launch(refreshed, "Stale template"));
+  const updated = await successful(templatePath, "GET", undefined, "viewer");
+  assert.equal(updated.runCount, 2);
+  assert.equal(updated.runs.length, 2);
+  for (const cycle of [first, second]) {
+    const summary = updated.runs.find(row => row.id === cycle.id);
+    assert.equal(summary.name, cycle.name);
+    assert.equal(summary.createdAt, cycle.createdAt);
+    assert.equal(summary.release?.id ?? null, cycle.releaseId);
+    assert.equal(summary.results.total, 1);
+    assert.equal(summary.results.untested, 0);
+    assert.equal(summary.results.failed, cycle === first ? 1 : 0);
+    assert.equal(summary.results.passed, cycle === second ? 1 : 0);
+  }
+  const original = await successful(`/api/test-plans/${first.id}`);
+  assert.equal(original.cases[0].assigneeId, owner.id);
+  assert.equal(original.cases[0].definition.steps[0].instruction, "Open the new checkout");
+  assert.equal(original.cases[0].status, "failed");
+  assert.equal(original.cases[0].effectiveStatus, "stale", "recorded failure and current definition freshness are distinct");
+  assert.deepEqual((await successful(`${firstPath}/history`)).map(row => row.notes), ["Payment declined"]);
+  assert.deepEqual((await successful(`${secondPath}/history`)).map(row => row.status), ["passed"]);
+  assert.equal((await successful(`/api/test-plans/${plan.id}`)).status, "completed");
+  assert.equal((await successful(`${casePath}/history`)).length, 3);
+
+  // Validate manual selections and recheck both membership and case availability at launch.
+  const extra = await prisma.testCase.create({ data: { workspaceId: workspace.id, userId: owner.id, title: "Refund", status: "active" } });
+  const selected = { testCaseId: extra.id, assigneeId: viewer.id };
+  const manual = { name: "Manual payments", cases: [replacement, selected] };
+  await expectError(400, templates, "POST", { ...manual, sourcePlanId: plan.id });
+  await expectError(400, templates, "POST", { ...manual, name: "  " });
+  await expectError(400, templates, "POST", { ...manual, cases: [] });
+  await expectError(400, templates, "POST", { ...manual, cases: [selected, selected] });
+  await expectError(400, templates, "POST", { ...manual, cases: Array.from({ length: 501 }, (_, i) => ({ testCaseId: String(i), assigneeId: null })) });
+  await expectError(400, templates, "POST", { ...manual, cases: [{ ...selected, assigneeId: outsider.id }] });
+  await expectError(404, templates, "POST", { ...manual, cases: [{ testCaseId: otherCase.id, assigneeId: null }] });
+  await prisma.flow.update({ where: { id: flow.id }, data: { name: "Card checkout preview" } });
+  const revisionsBefore = await prisma.definitionRevision.count();
+  const direct = await successful(templates, "POST", manual);
+  assert.equal(direct.caseCount, 2);
+  assert.deepEqual(direct.cases.map(({ testCaseId, assigneeId }) => ({ testCaseId, assigneeId })), manual.cases);
+  const directPath = `${templates}/${direct.id}`;
+  await prisma.flow.update({ where: { id: flow.id }, data: { name: "Revised card checkout" } });
+  await expectError(409, `${directPath}/runs`, "POST", launch(direct, "Outdated flow"));
+  const draft = launch(await successful(directPath), "Refund checks");
+  assert.equal(await prisma.definitionRevision.count(), revisionsBefore, "previews and rejected launches cannot freeze new revisions");
+  await expectError(409, `${directPath}/runs`, "POST", { ...draft, cases: draft.cases.slice(0, 1) });
+  await prisma.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: workspace.id, userId: viewer.id } } });
+  await expectError(400, `${directPath}/runs`, "POST", draft);
+  const unavailable = (await successful(directPath)).cases.find(row => row.testCaseId === extra.id);
+  assert.equal(unavailable.assigneeAvailable, false);
+  draft.cases.find(row => row.testCaseId === extra.id).assigneeId = null;
+  const partial = await successful(`${directPath}/runs`, "POST", draft);
+  const refundCase = partial.cases.find(row => row.testCaseId === extra.id);
+  assert.equal(refundCase.assigneeId, null);
+  await successful(`/api/test-plans/${partial.id}/cases/${refundCase.id}`, "PATCH", { status: "blocked", notes: "Waiting for funds" });
+  await prisma.testCase.delete({ where: { id: extra.id } });
+  const missing = await successful(directPath);
+  assert.equal(missing.cases.find(row => row.testCaseId === extra.id).available, false);
+  assert.equal(missing.runs[0].results.total, 2);
+  assert.equal(missing.runs[0].results.blocked, 1);
+  assert.equal(missing.runs[0].results.untested, 1);
+  await expectError(409, `${directPath}/runs`, "POST", draft);
+  await expectError(409, templates, "POST", { name: "Missing case", sourcePlanId: partial.id });
+  assert.equal(await prisma.testPlan.count(), initialCount + 3, "only the three confirmed launches should persist");
+  console.log("Reusable plan templates passed with independent manual runs, historical results and stale preview checks.");
   console.log("Release planning checks passed: scoped CRUD/roles, frozen manual steps, assignment, evidence/history, optimistic conflicts, release readiness/locking, requirement revision coverage, matrix/retry verdicts, and immutable automation definitions.");
 } finally {
   await prisma.$disconnect();

@@ -20,6 +20,17 @@ Use the **Releases** and **Test plans** tabs to search and filter the newest 200
 
 To create an independent cycle, select **New test plan** on the Releases page and keep **Independent plan** selected.
 
+## Reuse a manual plan
+
+Use a template when you run the same checks for each build. A template remembers which cases to include and who normally tests each one. Each launch creates a separate test plan with its own evidence.
+
+1. In **Releases → Templates**, choose **New template**. Name it, select cases and choose default assignees. You can also open an existing test plan and choose **Save as template** to start from its selection. Results, notes and evidence stay with the original plan.
+2. Select the template and choose **New run**. Enter a name such as *Checkout regression, build 42*. Review the cases, change any assignments for this run and optionally choose a draft or active release.
+3. Choose **Start run**. TestImprint freezes the current case revisions and opens the execution queue. Each case starts untested. If a case changed during preview, review the new version before starting. Replace or clear any assignee who left the workspace.
+4. Follow **Template history** to compare runs. If build 42 failed and build 43 passed, both outcomes remain visible. History shows recorded results. Open a run to check its current readiness and any stale evidence.
+
+Use **Edit template** to update future runs. Existing runs keep their scope, assignments and observations. To create, edit or launch a template you need **Edit test plans and releases**.
+
 ## Run a manual cycle
 
 Open a test plan and select a case in its execution queue. Follow its frozen preconditions, instructions, expected outcomes, and cleanup steps. Record each step's outcome and observations, then save the overall case outcome with notes and evidence links.
@@ -56,6 +67,9 @@ Completing ready plans and approving ready releases requires both **Edit test pl
 |---|---|
 | `GET/POST /api/releases` | List or create release scopes |
 | `GET/PATCH/DELETE /api/releases/:id` | Read readiness, edit, approve, or delete an empty draft |
+| `GET/POST /api/test-plan-templates` | List templates by optional project or create one from case assignments or a source plan |
+| `GET/PATCH /api/test-plan-templates/:id` | Preview current cases and run history or replace template defaults using the current version |
+| `POST /api/test-plan-templates/:id/runs` | Freeze the preview as a named, active manual plan |
 | `GET/POST /api/test-plans` | List or create execution cycles |
 | `GET/PATCH/DELETE /api/test-plans/:id` | Read evidence or manage a cycle |
 | `POST /api/test-plans/:id/cases` | Select and freeze test cases |
@@ -65,4 +79,6 @@ Completing ready plans and approving ready releases requires both **Edit test pl
 | `DELETE /api/test-plans/:id/cases/:caseId` | Remove an unexecuted case from scope |
 | `POST /api/test-plans/:id/run` | Dispatch the linked suite as a new plan batch |
 
-List responses are bounded to the newest 200 releases/plans, plans contain at most 500 cases, and a history request returns the newest 100 saved entries.
+To create a template, supply a `name` and either a `sourcePlanId` or a `cases` array of `testCaseId` and `assigneeId` pairs. Use `null` for an unassigned case. To launch, read the template, then send the run's `name`, optional `releaseId`, template `version` and all previewed cases. Send only `testCaseId`, `definitionHash` and your chosen `assigneeId` for each case. On a version or definition conflict (HTTP 409), fetch the preview again and confirm the changes.
+
+List responses include up to 200 releases, plans or templates. Plans and templates contain at most 500 cases. Template details include all originating runs. Each case history request returns the newest 100 saved entries.

@@ -32,6 +32,13 @@ const resources = [
     permission: "planning:write",
   },
   {
+    key: "testPlanTemplates",
+    label: "Templates",
+    to: "/dashboard/releases",
+    icon: "case",
+    permission: "planning:write",
+  },
+  {
     key: "requirements",
     label: "Requirements",
     to: "/dashboard/requirements",
@@ -40,6 +47,10 @@ const resources = [
   },
 ] as const;
 type Resource = (typeof resources)[number];
+
+function projectSearch(key: Resource["key"], project: string) {
+  return key === "testPlanTemplates" ? { project, tab: "templates" as const } : { project };
+}
 
 function total(counts: Counts) {
   return resources.reduce((sum, r) => sum + counts[r.key], 0);
@@ -218,7 +229,7 @@ export function ManageProjects({ create }: { create?: boolean }) {
                       key={key}
                       className="pd-number"
                       to={to}
-                      search={{ project: item.id }}
+                      search={projectSearch(key, item.id)}
                       aria-label={label + " · " + item.counts[key] + " in " + item.name}
                       title={"Open " + label.toLowerCase()}
                       data-empty={item.counts[key] === 0}
@@ -382,7 +393,7 @@ function Unassigned({ counts }: { counts: Counts }) {
         {n > 0 && (
           <div className="pd-links">
             {nonempty.map(({ key, to, label, icon }) => (
-              <Link key={key} to={to} search={{ project: "none" }}>
+              <Link key={key} to={to} search={projectSearch(key, "none")}>
                 <Icon name={icon} />
                 <strong>{counts[key].toLocaleString()}</strong>
                 {(counts[key] === 1 ? label.slice(0, -1) : label).toLowerCase()}

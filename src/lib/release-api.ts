@@ -4,7 +4,28 @@ import { fetchJson } from "./fetch-json";
 export type PlanningStatus = "untested" | "passed" | "failed" | "blocked" | "skipped" | "retest" | "pending" | "stale";
 export type Readiness = { total: number; passed: number; failed: number; blocked: number; skipped: number; untested: number; retest: number; stale: number; pending: number; ready: boolean; requirements?: number; uncoveredRequirements?: number };
 export type ReleaseSummary = { id: string; projectId?: string | null; name: string; description: string | null; status: string; targetDate: string | null; createdAt: string; _count?: { testPlans: number; requirements: number } };
-export type PlanSummary = { id: string; name: string; description: string | null; status: string; releaseId: string | null; suiteId: string | null; executionId: string | null; createdAt: string; _count?: { cases: number }; release?: { id: string; name: string; status?: string } | null; readiness?: Readiness | null };
+export type PlanSummary = { id: string; name: string; description: string | null; status: string; releaseId: string | null; suiteId: string | null; templateId?: string | null; executionId: string | null; createdAt: string; _count?: { cases: number }; release?: { id: string; name: string; status?: string } | null; readiness?: Readiness | null };
+export type PlanTemplateSummary = {
+  id: string;
+  name: string;
+  projectId: string | null;
+  version: number;
+  updatedAt: string;
+  caseCount: number;
+  runCount: number;
+};
+export type PlanTemplateAssignment = { testCaseId: string; assigneeId: string | null };
+export type PlanTemplateCase = PlanTemplateAssignment & {
+  title: string;
+  available: boolean;
+  assigneeAvailable: boolean;
+  definitionHash: string | null;
+};
+export type PlanTemplateRun = Pick<PlanSummary, "id" | "name" | "createdAt" | "status"> & {
+  release: Pick<ReleaseSummary, "id" | "name"> | null;
+  results: Pick<Readiness, "total" | "passed" | "failed" | "blocked" | "skipped" | "retest" | "untested">;
+};
+export type PlanTemplateDetail = PlanTemplateSummary & { cases: PlanTemplateCase[]; runs: PlanTemplateRun[] };
 export type FrozenCase = { title: string; description?: string | null; preConditions?: string | null; postConditions?: string | null; linkedFlow?: { id: string; definitionHash: string } | null; steps: Array<{ id?: string; instruction: string; expectedResult?: string | null }> };
 export type StepEvidence = { index: number; status: string; notes: string };
 export type NativeDefectEvidence = { id: string; key: string | null; url: string; state: string | null; remoteStatus: string | null; provider: "jira" | "linear" | "github"; clusterId: string };

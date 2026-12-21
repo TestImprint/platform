@@ -51,13 +51,19 @@ export async function captureFragmentRevision(client: DefinitionClient, workspac
   return record(client, workspaceId, "fragment", id, { name: fragment.name, description: fragment.description, steps: array(fragment.steps) }, actorId);
 }
 
-async function resolveFlow(client: DefinitionClient, workspaceId: string, id: string, actorId?: string) {
+async function flowContent(client: DefinitionClient, workspaceId: string, id: string) {
   const flow = await client.flow.findFirst({ where: { id, workspaceId } });
   if (!flow) throw new HTTPException(404, { message: "Flow not found." });
   const plan = await buildRunnerPlan(client, flow);
   for (const step of plan.steps) { validateAdvancedStep(step); validateBrowserContextStep(step); validateWebAuthnStep(step); }
   validateNetworkMocks(plan.networkMocks);
   const runnerLab = await freezeRunnerLabResources(client, workspaceId, plan.steps);
+  const hash = definitionHash({ name: flow.name, source: flow.source, steps: plan.steps, networkMocks: plan.networkMocks, ...(runnerLab.fixtures.length ? { runnerLab } : {}) });
+  return { flow, plan, runnerLab, hash };
+}
+
+async function resolveFlow(client: DefinitionClient, workspaceId: string, id: string, actorId?: string) {
+  const { flow, plan, runnerLab, hash } = await flowContent(client, workspaceId, id);
   const revision = await captureFlowRevision(client, workspaceId, id, actorId);
   const dependencyIds = array(flow.dependencies) as string[];
   const fragmentIds = array(flow.fragmentIds) as string[];
@@ -71,14 +77,38 @@ async function resolveFlow(client: DefinitionClient, workspaceId: string, id: st
     const entry = await captureFragmentRevision(client, workspaceId, fragmentId, actorId);
     fragments.push({ id: fragmentId, revisionId: entry.id, revision: entry.version, definitionHash: entry.contentHash, definition: JSON.parse(entry.definition) });
   }
-  const hash = definitionHash({ name: flow.name, source: flow.source, steps: plan.steps, networkMocks: plan.networkMocks, ...(runnerLab.fixtures.length ? { runnerLab } : {}) });
   return { flow: { id, name: flow.name, revisionId: revision.id, revision: revision.version, definitionHash: hash }, ...plan, ...(runnerLab.fixtures.length ? { runnerLab } : {}), dependencies, fragments };
 }
 
+const caseSteps = { steps: { orderBy: [{ position: "asc" }, { id: "asc" }] } } satisfies Prisma.TestCaseInclude;
+type CaseWithSteps = Prisma.TestCaseGetPayload<{ include: typeof caseSteps }>;
+type LinkedFlow = { id: string; name: string; definitionHash: string; revisionId?: string; revision?: number };
+
 export async function getCurrentTestCaseDefinition(client: DefinitionClient, workspaceId: string, id: string) {
-  const testCase = await client.testCase.findFirst({ where: { id, workspaceId }, include: { steps: { orderBy: [{ position: "asc" }, { id: "asc" }] } } });
+  const testCase = await client.testCase.findFirst({ where: { id, workspaceId }, include: caseSteps });
   if (!testCase) throw new HTTPException(404, { message: "Test case not found." });
   const linkedFlow = testCase.flowId ? (await resolveFlow(client, workspaceId, testCase.flowId)).flow : null;
+  return caseDefinition(testCase, linkedFlow);
+}
+
+// A template preview must use the same effective definition as a launch, without
+// recording flow, dependency, fragment or case revisions on a read request.
+export async function previewCaseDefinitions(client: DefinitionClient, workspaceId: string, ids: string[]) {
+  const cases = await client.testCase.findMany({ where: { id: { in: ids }, workspaceId }, include: caseSteps });
+  const flows = new Map<string, LinkedFlow | null>();
+  for (const { flowId } of cases) {
+    if (!flowId || flows.has(flowId)) continue;
+    const content = await flowContent(client, workspaceId, flowId).catch(() => null);
+    flows.set(flowId, content && { id: flowId, name: content.flow.name, definitionHash: content.hash });
+  }
+  return new Map(cases.map(item => {
+    const flow = item.flowId ? flows.get(item.flowId) : null;
+    const hash = item.flowId && !flow ? null : caseDefinition(item, flow ?? null).definitionHash;
+    return [item.id, { title: item.title, definitionHash: hash }];
+  }));
+}
+
+function caseDefinition(testCase: CaseWithSteps, linkedFlow: LinkedFlow | null) {
   const definition = {
     id: testCase.id, title: testCase.title, description: testCase.description, status: testCase.status, priority: testCase.priority,
     tags: array(testCase.tags), severity: testCase.severity, type: testCase.type, layer: testCase.layer,

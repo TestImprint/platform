@@ -2352,6 +2352,61 @@ export interface paths {
         patch: operations["patchApiReleasesId"];
         trace?: never;
     };
+    "/api/test-plan-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the 200 most recently updated manual plan templates */
+        get: operations["listTestPlanTemplates"];
+        put?: never;
+        /** Save case assignments or copy them from a test plan */
+        post: operations["createTestPlanTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/test-plan-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Preview current case revisions, assignments and run history */
+        get: operations["getTestPlanTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Replace the name and defaults for future runs */
+        patch: operations["updateTestPlanTemplate"];
+        trace?: never;
+    };
+    "/api/test-plan-templates/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Freeze all previewed cases in an independent manual execution */
+        post: operations["launchTestPlanTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/test-plans": {
         parameters: {
             query?: never;
@@ -6712,6 +6767,8 @@ export interface components {
             suites: number;
             testCases: number;
             releases: number;
+            /** @description Included in the project directory and bulk assignment and deletion counts. */
+            testPlanTemplates?: number;
             requirements: number;
         };
         ProjectUpdate: {
@@ -6759,7 +6816,7 @@ export interface components {
         };
         ProjectAssignment: {
             projectId: string;
-            kinds: ("tests" | "suites" | "testCases" | "releases" | "requirements")[];
+            kinds: ("tests" | "suites" | "testCases" | "releases" | "testPlanTemplates" | "requirements")[];
             /** @description Revision from a preview for the same workspace, project and item types. */
             revision?: string;
         };
@@ -7689,6 +7746,52 @@ export interface components {
             targetDate?: string | null;
             /** @enum {string} */
             status?: "draft" | "active" | "released" | "archived";
+        };
+        /** @description One assignment per distinct test case */
+        PlanTemplateAssignments: {
+            testCaseId: string;
+            assigneeId: string | null;
+        }[];
+        PlanTemplateSummary: {
+            id: string;
+            name: string;
+            projectId: string | null;
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            caseCount: number;
+            runCount: number;
+        };
+        PlanTemplateDetail: components["schemas"]["PlanTemplateSummary"] & {
+            cases: {
+                testCaseId: string;
+                title: string;
+                assigneeId: string | null;
+                available: boolean;
+                assigneeAvailable: boolean;
+                definitionHash: string | null;
+            }[];
+            runs: {
+                id: string;
+                name: string;
+                /** Format: date-time */
+                createdAt: string;
+                status: string;
+                release: {
+                    id: string;
+                    name: string;
+                } | null;
+                /** @description Counts of recorded outcomes, independent of live readiness */
+                results: {
+                    total: number;
+                    passed: number;
+                    failed: number;
+                    blocked: number;
+                    skipped: number;
+                    retest: number;
+                    untested: number;
+                };
+            }[];
         };
         TestPlanInput: {
             name?: string;
@@ -9355,6 +9458,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Template with current preview and all originating runs */
+        PlanTemplate: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["PlanTemplateDetail"];
+            };
+        };
         /** @description Ownership action recorded. */
         OwnershipSuccess: {
             headers: {
@@ -14634,6 +14746,166 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             /** @description Conflicting edit, locked scope, or readiness not satisfied */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listTestPlanTemplates: {
+        parameters: {
+            query?: {
+                /** @description Project id or none for unassigned templates */
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Template summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanTemplateSummary"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createTestPlanTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    projectId?: string | null;
+                    cases: components["schemas"]["PlanTemplateAssignments"];
+                    sourcePlanId?: never;
+                } | {
+                    name: string;
+                    projectId?: string | null;
+                    sourcePlanId: string;
+                    cases?: never;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["PlanTemplate"];
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Source selection is no longer available */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTestPlanTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PlanTemplate"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTestPlanTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    version: number;
+                    cases: components["schemas"]["PlanTemplateAssignments"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PlanTemplate"];
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Template changed since preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    launchTestPlanTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    releaseId?: string | null;
+                    version: number;
+                    cases: {
+                        testCaseId: string;
+                        assigneeId: string | null;
+                        definitionHash: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Active test plan with frozen cases, as returned by GET /api/test-plans/{id} */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        templateId: string;
+                        name: string;
+                        status: string;
+                        cases: Record<string, never>[];
+                        readiness: Record<string, never>;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Template or case revisions changed or release is locked */
             409: {
                 headers: {
                     [name: string]: unknown;

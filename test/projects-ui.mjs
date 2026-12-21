@@ -94,7 +94,10 @@ try {
   const first = await api("flows", "POST", { name: "Place order", projectId: project.id, steps: [] });
   const other = await api("flows", "POST", { name: "Find inventory", steps: [] });
   await api("suites", "POST", { name: "Cart smoke", projectId: project.id });
-  await api("test-cases", "POST", { title: "Add to cart", projectId: project.id });
+  const cart = await api("test-cases", "POST", { title: "Add to cart", projectId: project.id });
+  await api("test-plan-templates", "POST", {
+    name: "Cart regression", projectId: project.id, cases: [{ testCaseId: cart.id, assigneeId: user.id }],
+  });
   await api("test-cases", "POST", { title: "Other project case" });
   await api("releases", "POST", { name: "Store release", projectId: project.id });
   await api("requirements", "POST", { key: "ORD-107", title: "Place an order", projectId: project.id });
@@ -410,6 +413,12 @@ try {
     await resource(unassigned, "test-cases", "none", 1);
     await expect(button("Actions for Checkout")).toHaveCount(0);
     await expect(button("Assign items")).toHaveCount(0);
+    await article("Checkout").getByRole("link", { name: "Templates · 1 in Checkout" }).click();
+    await expect(main.getByRole("heading", { name: /Cart regression/ })).toBeVisible();
+    assert.equal(new URL(page.url()).searchParams.get("project"), project.id);
+    await expect(button("New run")).toHaveCount(0);
+    await expect(button("Edit template")).toHaveCount(0);
+    await expect(button("New template")).toHaveCount(0);
     await page.goto(origin + "/dashboard/flows");
     await button("Place order").waitFor();
     assert.equal(await page.getByLabel("Select Place order").count(), 0);

@@ -102,6 +102,7 @@ model Workspace {
   deviceProfiles       DeviceProfile[]
   releases             Release[]
   testPlans            TestPlan[]
+  testPlanTemplates    TestPlanTemplate[]
   requirements         Requirement[]
   defectConnections    DefectConnection[]
   libraryBindings      LibraryBinding[]
@@ -439,6 +440,7 @@ model Project {
   suites      Suite[]
   testCases   TestCase[]
   releases    Release[]
+  testPlanTemplates TestPlanTemplate[]
   requirements Requirement[]
 
   @@unique([workspaceId, nameKey])
@@ -1108,6 +1110,34 @@ model Release {
   @@index([workspaceId, updatedAt])
 }
 
+model TestPlanTemplate {
+  id          String @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  userId      String
+  name        String
+  version     Int @default(1)
+  cases       TestPlanTemplateCase[]
+  runs        TestPlan[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([workspaceId, projectId])
+}
+
+model TestPlanTemplateCase {
+  templateId String
+  template   TestPlanTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  // Keep missing IDs visible so a deletion cannot silently narrow the next run.
+  testCaseId String
+  assigneeId String?
+  position   Int
+
+  @@id([templateId, testCaseId])
+}
+
 model TestPlan {
   id          String @id @default(cuid())
   workspaceId String
@@ -1118,6 +1148,8 @@ model TestPlan {
   status      String @default("draft")
   releaseId   String?
   release     Release? @relation(fields: [releaseId], references: [id], onDelete: SetNull)
+  templateId  String?
+  template    TestPlanTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   suiteId     String?
   executionId String?
   cases       TestPlanCase[]
@@ -1125,6 +1157,7 @@ model TestPlan {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   @@index([workspaceId, releaseId])
+  @@index([templateId, createdAt])
 }
 
 model TestPlanCase {

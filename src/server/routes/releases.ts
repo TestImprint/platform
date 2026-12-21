@@ -92,7 +92,8 @@ testPlanRoutes.get("/", requireAuth, async (c) => {
     OR: [
       { release: { projectId } },
       { releaseId: null, suiteId: { in: suites.map(item => item.id) } },
-      ...(projectId === null ? [{ releaseId: null, suiteId: null }] : []),
+      { releaseId: null, suiteId: null, template: { projectId } },
+      ...(projectId === null ? [{ releaseId: null, suiteId: null, templateId: null }] : []),
     ],
   };
   return c.json(await prisma.testPlan.findMany({ where: { workspaceId, ...scope, ...(c.req.query("releaseId") ? { releaseId: c.req.query("releaseId") } : {}) }, orderBy: { createdAt: "desc" }, take: 200, include: { _count: { select: { cases: true } }, release: { select: { id: true, name: true } } } }));
