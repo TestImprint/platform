@@ -18,7 +18,8 @@ function Trend({ report, history, select }: { report: ImportedReport; history: I
   const maximum = Math.max(1, ...samples.map(r => r.total));
   return <div className="sc-trend">
     <div className="sc-between"><h3>Severity trend</h3><span>{samples.length} comparable {samples.length === 1 ? "report" : "reports"}</span></div>
-    {samples.length < 2 ? <p>{report.format === "nessus"
+    {!samples.length ? <p>This report lacks the complete evidence needed for a trend.</p>
+    : samples.length < 2 ? <p>{report.format === "nessus"
       ? "Import another Nessus report with the same name and hosts to start a trend."
       : report.format === "network" ? "Run this approved target again to start a trend."
       : "Import the next build under the same name to start a trend."}</p> : <>

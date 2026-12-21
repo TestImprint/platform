@@ -46,9 +46,13 @@ try {
   const owner = await account("scan-schedule-owner");
   const other = await account("scan-schedule-other");
   const viewer = await account("scan-schedule-viewer", "viewer", owner.workspaceId);
+  const admin = await account("scan-schedule-admin", "admin", owner.workspaceId);
   const setTargets = (ports = [443]) => {
     process.env.QUALITY_LAB_NETWORK_TARGETS = JSON.stringify({
-      [owner.workspaceId]: [{ id: "approved", name: "Fixture target", host: "198.51.100.10", ports }],
+      [owner.workspaceId]: [
+        { id: "approved", name: "Fixture target", host: "198.51.100.10", ports },
+        { id: "second", name: "Second fixture", host: "198.51.100.11", ports },
+      ],
     });
   };
   setTargets();
@@ -65,10 +69,15 @@ try {
   assert.equal((await request(owner, "POST", "", { ...input, authorized: false })).status, 400);
   assert.equal((await request(owner, "POST", "", { ...input, targetId: "guessed" })).status, 404);
   assert.equal((await request(owner, "POST", "", { ...input, intervalHours: 23 })).status, 400);
-  const createdResponse = await request(owner, "POST", "", input);
+  const { securityScanCapabilities } = await import("../src/server/security-scans.ts");
+  const revision = securityScanCapabilities(owner.workspaceId).targets[0].configHash;
+  assert.match(revision, /^[a-f0-9]{64}$/);
+  assert.equal((await request(owner, "POST", "", { ...input, targetConfigHash: "f".repeat(64) })).status, 409);
+  const createdResponse = await request(owner, "POST", "", { ...input, targetConfigHash: revision });
   const created = await createdResponse.json();
   assert.equal(createdResponse.status, 201, JSON.stringify(created));
   assert.equal(created.status, "active");
+  assert.equal(created.canResume, true);
   assert.equal(created.targetId, "approved");
   assert.equal(created.intervalHours, 24);
   assert(!JSON.stringify(created).includes("targetConfigHash"));
@@ -81,10 +90,20 @@ try {
   assert.equal((await (await request(other)).json()).records.length, 0);
   assert.equal((await request(other, "PATCH", `/${created.id}`, { version: created.version, status: "paused" })).status, 404);
   assert.equal((await request(owner, "PATCH", `/${created.id}`, { version: created.version + 1, status: "paused" })).status, 409);
-  const paused = await (await request(owner, "PATCH", `/${created.id}`, {
+  assert.equal((await request(admin, "PATCH", `/${created.id}`, {
+    version: created.version, authorized: true, targetId: "second",
+  })).status, 403, "Another manager cannot change the approved target");
+  const paused = await (await request(admin, "PATCH", `/${created.id}`, {
     version: created.version, status: "paused",
   })).json();
   assert.equal(paused.status, "paused");
+  assert.equal(paused.canResume, false);
+  assert.equal((await request(admin, "PATCH", `/${created.id}`, {
+    version: paused.version, authorized: true, status: "active",
+  })).status, 403);
+  assert.equal((await request(owner, "PATCH", `/${created.id}`, {
+    version: paused.version, authorized: true, status: "active", targetConfigHash: "0".repeat(64),
+  })).status, 409);
   assert.equal(paused.nextRunAt, null);
   assert.equal((await request(owner, "PATCH", `/${created.id}`, { version: paused.version, status: "active" })).status, 400);
   const activeResponse = await request(owner, "PATCH", `/${created.id}`, {
@@ -107,8 +126,14 @@ try {
   assert.equal(JSON.parse(claimed.data).lastJobId?.length > 0, true);
   assert(claimed.expiresAt > now);
   const scheduledJobId = JSON.parse(claimed.data).lastJobId;
+  const renamed = await (await request(owner, "PATCH", `/${created.id}`, {
+    version: claimed.version, name: "Renamed",
+  })).json();
+  const afterRename = await prisma.labRecord.findUniqueOrThrow({ where: { id: created.id } });
+  assert.equal(JSON.parse(afterRename.data).dispatchId, JSON.parse(claimed.data).dispatchId);
+  assert.equal(JSON.parse(afterRename.data).approvedById, owner.id);
   const pausedBeforeExecution = await (await request(owner, "PATCH", `/${created.id}`, {
-    version: claimed.version, status: "paused",
+    version: renamed.version, status: "paused",
   })).json();
   assert.equal(pausedBeforeExecution.status, "paused");
   const resumed = await request(owner, "PATCH", `/${created.id}`, {
@@ -138,6 +163,38 @@ try {
   await prisma.labRecord.update({ where: { id: created.id }, data: { expiresAt: new Date(now.getTime() - 1) } });
   assert.deepEqual(await tickSecurityScanSchedules(now), { claimed: 0, enqueued: 0, paused: 1 });
   assert.equal(await prisma.labRecord.count({ where: { workspaceId: owner.workspaceId, kind: "quality-lab-job" } }), 1);
+
+  // RC7 never recorded who renewed the target. Such records must stay idle until confirmed.
+  setTargets();
+  const legacy = JSON.parse(claimed.data);
+  delete legacy.approvedById;
+  const old = await prisma.labRecord.create({ data: {
+    workspaceId: owner.workspaceId, kind: claimed.kind, createdById: owner.id, name: "Legacy",
+    data: JSON.stringify(legacy), status: "active", expiresAt: now, createdAt: new Date(0),
+  } });
+  assert.deepEqual(await tickSecurityScanSchedules(now), { claimed: 0, enqueued: 0, paused: 1 });
+  const pausedOld = await prisma.labRecord.findUniqueOrThrow({ where: { id: old.id } });
+  assert.equal((await request(owner, "PATCH", `/${old.id}`, {
+    version: pausedOld.version, status: "active", authorized: true, targetConfigHash: revision,
+  })).status, 200);
+  // Identical timestamps exercise the secondary sort and page boundary.
+  await prisma.labRecord.createMany({ data: Array.from({length:199}, (_, i) => ({
+    workspaceId: owner.workspaceId, kind: claimed.kind, createdById: owner.id, name: "Page " + i,
+    data: claimed.data, status: "paused", createdAt: new Date(1),
+  })) });
+  const first = await (await request(owner)).json();
+  assert.equal(first.records.length, 200);
+  assert.equal(first.nextCursor, first.records.at(-1).id);
+  const cursor = "?cursor=" + first.nextCursor;
+  assert.equal((await request(other, "GET", cursor)).status, 404);
+  assert.equal((await request(owner, "GET", "?cursor=")).status, 400);
+  const second = await (await request(owner, "GET", cursor)).json();
+  assert.equal(second.nextCursor, undefined);
+  assert.deepEqual(second.records.map(row => row.id), [old.id]);
+  assert.equal(new Set([...first.records, ...second.records].map(row => row.id)).size, 201);
+  assert.equal((await request(admin, "PATCH", "/" + old.id, {
+    version: second.records[0].version, status: "paused",
+  })).status, 200);
 
   process.env.TESTIMPRINT_DEPLOYMENT_MODE = "hosted";
   await prisma.user.update({ where: { id: owner.id }, data: { emailVerified: new Date() } });

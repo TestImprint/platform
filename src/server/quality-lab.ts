@@ -40,11 +40,12 @@ async function verifyNetworkScanApproval(workspaceId: string, actorId: string | 
   if (typeof input._scheduleId === "string") {
     const schedule = await prisma.labRecord.findFirst({
       where: { id: input._scheduleId, workspaceId, kind: "security-scan-schedule", status: "active" },
-      select: { data: true },
+      select: { data: true, createdById: true },
     });
     let state: Record<string, unknown> = {};
     try { state = object(JSON.parse(schedule?.data ?? "{}")); } catch { /* Invalid schedule. */ }
-    if (!schedule || state.targetId !== input.targetId || state.targetConfigHash !== input._targetConfigHash ||
+    if (!schedule || schedule.createdById !== actorId || state.approvedById !== actorId || state.authorized !== true ||
+        state.targetId !== input.targetId || state.targetConfigHash !== input._targetConfigHash ||
         state.dispatchId !== input._dispatchId) {
       throw new HTTPException(409, { message: "Scheduled scan approval changed before execution." });
     }

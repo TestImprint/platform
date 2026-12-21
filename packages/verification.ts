@@ -31,7 +31,8 @@ export function validReceipt(
   if (!receipt || typeof imported !== "number" || !Number.isSafeInteger(imported) || imported < 1)
     return false;
   if (count !== undefined && imported !== count) return false;
-  if (reportId !== undefined && receipt.reportId !== undefined && receipt.reportId !== reportId) return false;
+  if (reportId !== undefined && (typeof reportId !== "string" || !reportId.trim() || receipt.reportId !== reportId))
+    return false;
   if (receipt.duplicate !== undefined && typeof receipt.duplicate !== "boolean") return false;
   return (!requireRuns && receipt.runs === undefined) || completeRuns(receipt.runs, imported);
 }
@@ -39,8 +40,44 @@ export function validReceipt(
 type Run = {
   id: string;
   status: string;
-  qualityVerdict: { status: string; terminal: boolean; reasons: string[]; attempts: number };
+  attempt?: number;
+  retryOfId?: unknown;
+  qualityVerdict: {
+    status: string;
+    terminal: boolean;
+    reasons: string[];
+    rootRunId: string;
+    effectiveRunId: string;
+    attempt: number;
+    attempts: number;
+  };
 };
+
+function matchesAttempt(run: Run): boolean {
+  const { rootRunId, effectiveRunId, attempt, attempts } = run.qualityVerdict;
+  if (
+    !validRun({ id: rootRunId }) || !validRun({ id: effectiveRunId }) ||
+    !Number.isSafeInteger(attempts) || attempts < 1 ||
+    !Number.isSafeInteger(attempt) || attempt < attempts ||
+    (attempts === 1) !== (rootRunId === effectiveRunId)
+  ) return false;
+
+  // A retained chain can start after attempt 1 if an earlier run expired.
+  const first = attempt - attempts + 1;
+  if (run.id === rootRunId)
+    return run.retryOfId == null && (run.attempt === undefined || run.attempt === first);
+
+  // Clients can also wait on a retry, including an intermediate attempt.
+  const effective = run.id === effectiveRunId;
+  if (effective && run.attempt !== undefined && run.attempt !== attempt) return false;
+  if (effective && run.retryOfId === undefined) return true;
+  if (!effective && (run.attempt === undefined || !Number.isSafeInteger(run.attempt) ||
+    run.attempt <= first || run.attempt >= attempt)) return false;
+  const position = effective ? attempt : run.attempt;
+  return typeof run.retryOfId === "string" && !!run.retryOfId.trim() &&
+    run.retryOfId !== run.id && run.retryOfId !== effectiveRunId &&
+    (position === first + 1) === (run.retryOfId === rootRunId);
+}
 
 export function validateDelay(value: number, name: string) {
   if (!Number.isSafeInteger(value) || value <= 0 || value > 2_147_483_647)
@@ -75,12 +112,15 @@ export async function waitForVerdict<T extends Run>(
     if (
       !validRun(run) ||
       run.id !== id ||
+      !matchesAttempt(run) ||
+      !["pending", "running", "passed", "failed", "error", "skipped"].includes(run.status) ||
       !["pending", "passed", "failed"].includes(verdict.status) ||
       verdict.terminal !== (verdict.status !== "pending") ||
       !Array.isArray(verdict.reasons) ||
-      !verdict.reasons.every((reason) => typeof reason === "string") ||
-      !Number.isSafeInteger(verdict.attempts) ||
-      verdict.attempts < 1
+      !verdict.reasons.every((reason) => typeof reason === "string" && reason.trim()) ||
+      (verdict.terminal && (run.status === "pending" || run.status === "running")) ||
+      (verdict.status === "passed" && (verdict.reasons.length !== 0 ||
+        (verdict.effectiveRunId === id && run.status !== "passed")))
     )
       throw new Error("Invalid quality verdict for run " + id + ".");
     const current = JSON.stringify([run.status, verdict]);

@@ -5,6 +5,7 @@ import { prisma } from "./db";
 import { getLabRecord } from "./lab-records";
 import { cancelQualityLabJob, createQualityLabJob, expireQualityLabJobs } from "./quality-lab";
 import { decryptSecret } from "./secret-crypto";
+import { approvedHash, revisionForTarget } from "./security-target-approval";
 
 type ScanState = {
   jobKind?: string;
@@ -46,7 +47,7 @@ function scanView(row: LabRecord, detail = false) {
 }
 
 export function securityScanCapabilities(workspaceId: string) {
-  const targets = getApprovedSecurityTargets(workspaceId);
+  const targets = getApprovedSecurityTargets(workspaceId, hash => revisionForTarget(workspaceId, hash));
   return { enabled: targets.length > 0, targets };
 }
 
@@ -63,9 +64,10 @@ export async function getSecurityScan(workspaceId: string, id: string) {
   return { scan: scanView(await getLabRecord(workspaceId, "quality-lab-job", id), true) };
 }
 
-export async function createSecurityScan(workspaceId: string, actorId: string, targetId: string) {
+export async function createSecurityScan(workspaceId: string, actorId: string, targetId: string, targetConfigHash?: string) {
   const target = getApprovedSecurityTargets(workspaceId).find(item => item.id === targetId);
   if (!target) throw new HTTPException(404, { message: "Network scan target is not configured for this workspace." });
+  approvedHash(workspaceId, targetId, targetConfigHash);
   const row = await createQualityLabJob(workspaceId, actorId, {
     kind: "network-scan", name: target.name, input: { targetId, authorized: true },
   });

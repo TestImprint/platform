@@ -105,6 +105,7 @@ const visits = [];
 const fixture = createServer((req, res) => {
   visits.push(req.url);
   if (req.url === "/start") res.writeHead(302, { Location: "/data" });
+  else if (req.url === "/redirect") res.writeHead(303, { Location: "/data" });
   else res.writeHead(200, { ...compliant, "content-type": "application/json" });
   res.end("{}");
 });
@@ -136,6 +137,18 @@ try {
   assert.equal(check(observed, "https").failed, 1);
   assert.equal(check(observed, "nosniff").passed, 1);
   assert.doesNotMatch(JSON.stringify(observed), /127\.0\.0\.1|fixture-private|\/data/);
+
+  const { createRunSecurityCollector } = await import("../src/lib/runner/security-coverage.ts");
+  async function recordedScope(method, path) {
+    const security = createRunSecurityCollector({ securityMode: "report" }, "fixture-flow");
+    const execution = createRunnerContext({ targetUrl: url, allowPrivateApi: true, security });
+    await executeApiStep({ id: "read", action: "api", api: { method, url: path } }, execution);
+    return security.report().observedScope;
+  }
+  const redirected = await recordedScope("POST", "/redirect");
+  assert.match(redirected, /^[0-9a-f]{64}$/);
+  assert.equal(redirected, await recordedScope("GET", "/data"));
+  assert.notEqual(redirected, await recordedScope("POST", "/data"));
 
   const user = name => prisma.user.create({ data: { email: name + "@policy.test", workspace: name, password: "" } });
   const owner = await user("owner"), editor = await user("editor");

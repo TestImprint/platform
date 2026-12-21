@@ -30,8 +30,8 @@ await withHostedAuth("production", async ({ prisma }) => {
     browser = await chromium.launch();
     const errors = [];
     const targets = [
-      { id: "edge", name: "Edge gateway", host: "edge.example.test", ports: [80, 443] },
-      { id: "api", name: "API staging", host: "api.example.test", ports: [443, 8443] },
+      { id: "edge", name: "Edge gateway", host: "edge.example.test", ports: [80, 443], configHash: "a".repeat(64) },
+      { id: "api", name: "API staging", host: "api.example.test", ports: [443, 8443], configHash: "b".repeat(64) },
     ];
     const scans = [{ id: "previous", status: "completed", version: 2, targetId: "edge", targetName: "Edge gateway",
       createdAt: "2026-12-19T12:00:00.000Z", completedAt: "2026-12-19T12:01:00.000Z", reportId: "report-previous",
@@ -46,7 +46,7 @@ await withHostedAuth("production", async ({ prisma }) => {
     const detailRequests = [];
     const schedulePosts = [];
     const schedulePatches = [];
-    const scheduleRecords = [{ id: "weekly", name: "Weekly edge", status: "active", version: 1,
+    const scheduleRecords = [{ id: "weekly", name: "Weekly edge", status: "active", version: 1, canResume: true,
       targetId: "edge", intervalHours: 168, nextRunAt: "2026-12-27T12:00:00.000Z",
       lastJobId: "previous", lastAttemptAt: "2026-12-19T12:00:00.000Z" }];
     async function mockScans(page) {
@@ -84,12 +84,15 @@ await withHostedAuth("production", async ({ prisma }) => {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ scan }) });
       });
       await page.route(url => url.pathname === "/api/quality/security-schedules", route => {
-        if (route.request().method() === "GET") return route.fulfill({
-          status: 200, contentType: "application/json", body: JSON.stringify({ records: scheduleRecords }),
-        });
+        if (route.request().method() === "GET") {
+          const cursor = new URL(route.request().url()).searchParams.get("cursor");
+          return route.fulfill({ status: 200, json: cursor === "weekly"
+            ? { records: [{ ...scheduleRecords.at(-1), id: "old", name: "Previous owner", status: "paused", canResume: false }] }
+            : { records: scheduleRecords, nextCursor: "weekly" } });
+        }
         const body = route.request().postDataJSON();
         schedulePosts.push(body);
-        const record = { id: "created", name: body.name, status: "active", version: 1,
+        const record = { id: "created", name: body.name, status: "active", version: 1, canResume: true,
           targetId: body.targetId, intervalHours: body.intervalHours, nextRunAt: "2026-12-22T12:00:00.000Z" };
         scheduleRecords.unshift(record);
         return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ record }) });
@@ -115,11 +118,20 @@ await withHostedAuth("production", async ({ prisma }) => {
     const launch = main.getByRole("form", { name: "Run network scan" });
     await expect(main.getByRole("region", { name: "Approved targets" }).getByText("TCP 80, 443")).toBeVisible();
     await expect(launch.getByRole("button", { name: "Run scan" })).toBeDisabled();
+    const launchConsent = launch.getByLabel("I am authorized to test this target.");
+    await launchConsent.check();
     await launch.getByLabel("Target", { exact: true }).selectOption("api");
-    await launch.getByLabel("I am authorized to test this target.").check();
+    await expect(launchConsent).not.toBeChecked();
+    await expect(launch.getByRole("button", { name: "Run scan" })).toBeDisabled();
+    await launchConsent.check();
+    // A reconfiguration can change pinned addresses without changing the display name or host.
+    targets[1].configHash = "c".repeat(64);
+    await main.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(launchConsent).not.toBeChecked();
+    await launchConsent.check();
     await launch.getByRole("button", { name: "Run scan" }).click();
     await expect(main.getByText("Scan queued. Progress appears in scan history.")).toBeVisible();
-    assert.deepEqual(posts, [{ targetId: "api", authorized: true }]);
+    assert.deepEqual(posts, [{ targetId: "api", targetConfigHash: targets[1].configHash, authorized: true }]);
     await expect(main.getByRole("region", { name: "Scan history" }).getByText("Queued")).toBeVisible();
     await expect(main.getByRole("link", { name: "View findings →" })).toHaveAttribute("href", /\/dashboard\/security\?report=report-previous$/);
     await expect(launch.getByLabel("I am authorized to test this target.")).not.toBeChecked();
@@ -133,22 +145,38 @@ await withHostedAuth("production", async ({ prisma }) => {
     await expect(main.getByText("TLS_CERT_EXPIRED")).toBeVisible();
     assert.equal(detailRequests.length, 1);
     const schedules = main.getByRole("region", { name: "Scheduled scans" });
+    await schedules.getByRole("button", { name: "Next schedules" }).click();
+    await expect(schedules.getByText("Previous owner")).toBeVisible();
+    await expect(schedules.getByText("Only the schedule creator can resume scans.")).toBeVisible();
+    await expect(schedules.getByRole("button", { name: "Resume schedule" })).toHaveCount(0);
+    await schedules.getByRole("button", { name: "Previous schedules" }).click();
+    await expect(schedules.getByText("Weekly edge")).toBeVisible();
     const create = schedules.getByRole("form", { name: "Create scan schedule" });
     await expect(create.getByRole("button", { name: "Create schedule" })).toBeDisabled();
+    const createConsent = create.getByLabel("I am authorized to schedule scans of this target.");
+    await createConsent.check();
     await create.getByLabel("Target", { exact: true }).selectOption("api");
+    await expect(createConsent).not.toBeChecked();
+    await expect(create.getByRole("button", { name: "Create schedule" })).toBeDisabled();
     await create.getByLabel("Interval in hours").fill("48");
     await create.getByLabel("Schedule name").fill("API twice weekly");
     await create.getByLabel("I am authorized to schedule scans of this target.").check();
     await create.getByRole("button", { name: "Create schedule" }).click();
     await expect(schedules.getByText("API twice weekly")).toBeVisible();
-    assert.deepEqual(schedulePosts, [{ targetId: "api", intervalHours: 48, authorized: true, name: "API twice weekly" }]);
+    assert.deepEqual(schedulePosts, [{ targetId: "api", targetConfigHash: targets[1].configHash, intervalHours: 48, authorized: true, name: "API twice weekly" }]);
     const weekly = schedules.getByRole("listitem").filter({ hasText: "Weekly edge" });
     await weekly.getByRole("button", { name: "Pause schedule" }).click();
     await expect(weekly.getByRole("button", { name: "Resume schedule" })).toBeDisabled();
-    await weekly.getByLabel("I am authorized to resume scans of this target.").check();
+    const resumeConsent = weekly.getByLabel("I am authorized to resume scans of this target.");
+    await resumeConsent.check();
+    targets[0].configHash = "d".repeat(64);
+    await main.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(resumeConsent).not.toBeChecked();
+    await expect(weekly.getByRole("button", { name: "Resume schedule" })).toBeDisabled();
+    await resumeConsent.check();
     await weekly.getByRole("button", { name: "Resume schedule" }).click();
     await expect(weekly.getByRole("button", { name: "Pause schedule" })).toBeVisible();
-    assert.deepEqual(schedulePatches, [{ version: 1, status: "paused" }, { version: 2, status: "active", authorized: true }]);
+    assert.deepEqual(schedulePatches, [{ version: 1, status: "paused" }, { version: 2, status: "active", authorized: true, targetConfigHash: targets[0].configHash }]);
     const queued = main.locator(".sc-scan-row").filter({ hasText: "API staging" });
     await queued.getByRole("button", { name: "Cancel scan" }).click();
     await expect(queued.getByText("Canceled")).toBeVisible();

@@ -39,9 +39,52 @@ export function parseMutationReport(format: "stryker" | "pest", raw: unknown, mi
   return { schemaVersion: 1, format, mutants, counts, score, minimumScore, gate: gate(valid > 0 && !incomplete && score >= minimumScore, ...(valid === 0 ? ["No valid measured mutants."] : []), ...(incomplete ? ["Pending/runtime-error mutants require review."] : []), ...(score < minimumScore ? ["Mutation score is below the required threshold."] : [])) };
 }
 
-export function parseZapReport(raw: unknown, maximumRisk = 1) {
-  bounded(raw); const report = object(typeof raw === "string" ? JSON.parse(raw) : raw), sites = report.site; if (!Array.isArray(sites) || !sites.length || sites.length > 100) throw new Error("Use a complete ZAP JSON report with measured sites.");
+function zapInstance(value: unknown, origin?: string): boolean {
+  const { uri } = object(value);
+  if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) return false;
+  try {
+    const url = new URL(uri);
+    return origin === undefined || url.origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+export function parseZapReport(raw: unknown, maximumRisk = 1, expectedOrigin?: string) {
+  bounded(raw);
+  const report = object(typeof raw === "string" ? JSON.parse(raw) : raw);
+  if (!Array.isArray(report.site) || !report.site.length || report.site.length > 100) {
+    throw new Error("Use a complete ZAP JSON report with measured sites.");
+  }
   const alerts: Array<{ id: string; name: string; risk: number; confidence: string; count: number }> = [];
-  for (const rawSite of sites) { const site = object(rawSite); if (!Array.isArray(site.alerts)) throw new Error("ZAP site is missing its alerts array."); for (const rawAlert of site.alerts) { if (alerts.length >= 10000) throw new Error("Too many security alerts."); const alert = object(rawAlert), risk = Number(alert.riskcode); if (String(alert.riskcode).trim() === "" || !Number.isInteger(risk) || risk < 0 || risk > 3) throw new Error("Invalid ZAP risk code."); alerts.push({ id: String(alert.pluginid || alert.alertRef || "unknown").slice(0, 100), name: String(alert.name || alert.alert || "Security finding").slice(0, 300), risk, confidence: String(alert.confidence || "").slice(0, 50), count: Array.isArray(alert.instances) ? alert.instances.length : 1 }); } }
-  const failed = alerts.filter(alert => alert.risk > maximumRisk); return { schemaVersion: 1, engine: "zap", alerts, siteCount: sites.length, maximumRisk, gate: gate(!failed.length, ...(failed.length ? [`${failed.length} findings exceed the accepted risk.`] : [])), note: "Imported scanner evidence; empty alerts indicate a scan report, not proof that the application is secure. Payloads, URLs and captured credentials are omitted." };
+  for (const rawSite of report.site) {
+    const site = object(rawSite);
+    if (!Array.isArray(site.alerts)) throw new Error("ZAP site is missing its alerts array.");
+    for (const rawAlert of site.alerts) {
+      if (alerts.length >= 10000) throw new Error("Too many security alerts.");
+      const alert = object(rawAlert);
+      const code = alert.riskcode;
+      if (!(typeof code === "string" && /^[0-3]$/.test(code)) &&
+          !(typeof code === "number" && Number.isInteger(code) && code >= 0 && code <= 3)) {
+        throw new Error("Invalid ZAP risk code.");
+      }
+      const id = alert.pluginid ?? alert.alertRef;
+      const name = alert.name ?? alert.alert;
+      if (!((typeof id === "string" && /^[0-9]+(?:-[0-9]+)?$/.test(id) && id.length <= 100) ||
+            (typeof id === "number" && Number.isSafeInteger(id) && id >= 0)) ||
+          typeof name !== "string" || !name.trim()) {
+        throw new Error("ZAP alert is missing its rule identity.");
+      }
+      if (!Array.isArray(alert.instances) || !alert.instances.length ||
+          !alert.instances.every(instance => zapInstance(instance, expectedOrigin))) {
+        throw new Error("ZAP alert has no verifiable instances for this report.");
+      }
+      alerts.push({ id: String(id), name: name.trim().slice(0, 300), risk: Number(code),
+        confidence: String(alert.confidence || "").slice(0, 50), count: alert.instances.length });
+    }
+  }
+  const failed = alerts.filter(alert => alert.risk > maximumRisk);
+  return { schemaVersion: 1, engine: "zap", alerts, siteCount: report.site.length, maximumRisk,
+    gate: gate(!failed.length, ...(failed.length ? [String(failed.length) + " findings exceed the accepted risk."] : [])),
+    note: "Imported scanner evidence. Empty alerts alone cannot establish coverage. Payloads, URLs and captured credentials are omitted." };
 }

@@ -8,7 +8,7 @@ import type { FlowStep, RunStatus } from "../lib/runner/types";
 import { executeApiStep, redactApiEvidence } from "../lib/runner/api-steps";
 import { installNetworkMocks, installPerformanceObservers, type NetworkMock } from "../lib/runner/runner-plan";
 import { collectRunQuality, type RunnerQualityPolicy } from "../lib/runner/runner-quality";
-import { createSecurityCollector } from "../lib/security-policy";
+import { createRunSecurityCollector } from "../lib/runner/security-coverage";
 import { observeSecurityDocuments } from "../lib/runner/security-documents";
 import { contextOptions } from "../server/device-profiles";
 import { discoverMobileDevices } from "../lib/mobile/discovery";
@@ -207,7 +207,7 @@ async function executeJob(job: ConnectorJob, token: string): Promise<{
   const parameters = normalizeExecutionParameters(job.parameters);
   const overrides = parameters.__testimprint && typeof parameters.__testimprint === "object" ? parameters.__testimprint as Record<string, unknown> : {};
   const qualityPolicy: RunnerQualityPolicy = job.qualityPolicy ?? { accessibilityEnabled: false, performanceEnabled: false, accessibilityStandard: "wcag2aa", performanceBudgets: "{}" };
-  const security = createSecurityCollector(qualityPolicy);
+  const security = createRunSecurityCollector(qualityPolicy, job.flowId);
   let finishSecurity: ReturnType<typeof observeSecurityDocuments> | undefined;
   const runnerContext = createRunnerContext({ security, targetUrl: job.targetUrl, allowPrivateApi: !managedRunner, signal: controller.signal, vars: { ...job.contextVariables, ...Object.fromEntries(Object.entries(parameters).filter(([name, value]) => name !== "__testimprint" && ["string", "number", "boolean"].includes(typeof value)).map(([name, value]) => [name, String(value)])) }, secretValues: [...(job.secretValues ?? [])] });
   const ack = (phase: "setup" | "cleanup") => async (index: number, result: { ok: boolean; started?: boolean; variables: Record<string, string>; secretValues: string[]; error?: string }) => { if (job.managedData) await connectorFetch(`/api/connectors/data-lifecycle/jobs/${job.runId}/action`, token, { method: "POST", body: JSON.stringify({ token: job.managedData.token, phase, index, ...result }) }); };

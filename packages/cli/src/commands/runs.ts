@@ -9,8 +9,10 @@ const POLL_INTERVAL_MS = 2_000;
 export type RunVerdict = {
   status: "pending" | "passed" | "failed";
   terminal: boolean;
+  rootRunId: string;
   effectiveRunId: string;
   reasons: string[];
+  attempt: number;
   attempts: number;
 };
 

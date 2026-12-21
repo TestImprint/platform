@@ -17,7 +17,10 @@ securityScanScheduleRoutes.onError((error, c) => {
   throw error;
 });
 const manage = requireWorkspacePermission("quality:manage", "runs:execute");
-securityScanScheduleRoutes.get("/", async c => c.json(await listSecurityScanSchedules(c.get("workspaceId"))));
+securityScanScheduleRoutes.get("/", async c => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await listSecurityScanSchedules(c.get("workspaceId"), c.get("userId"), c.req.query("cursor")));
+});
 securityScanScheduleRoutes.post("/", manage, async c => c.json(await createSecurityScanSchedule(
   c.get("workspaceId"), c.get("userId"), await readJsonWithSchema(c, createSecurityScanScheduleSchema),
 ), 201));

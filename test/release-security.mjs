@@ -112,6 +112,44 @@ await withHostedAuth("test", async ({ prisma }) => {
   assert(!JSON.stringify(blocked.securityGate).includes("private fixture"));
   await approve(409);
 
+  // An invocation can elevate the driver's warning even when the individual
+  // result omits level. Its pin must block a release with otherwise passing tests.
+  const elevated = await call("quality/security-reports", "POST", {
+    name: "Elevated", format: "sarif", commitSha,
+    report: { version: "2.1.0", runs: [{
+      tool: { driver: { name: "Fixture", rules: [{ id: "X1", defaultConfiguration: { level: "warning" } }] } },
+      invocations: [{ executionSuccessful: true, ruleConfigurationOverrides: [
+        { descriptor: { id: "X1" }, configuration: { level: "error" } },
+      ] }],
+      results: [{ ruleId: "X1", message: { text: "Fixture" }, provenance: { invocationIndex: 0 } }],
+    }] },
+  }, 201, ci);
+  assert.equal(elevated.sarifParserVersion, 2);
+  assert.equal(elevated.counts.high, 1);
+  assert.equal(elevated.status, "failed");
+  assert.equal((await patch(gate(elevated.id))).readiness.ready, false);
+  await approve(409);
+  const fixed = await submit([{ ruleId: "X1", level: "error", baselineState: "absent", message: { text: "Fixed" } }]);
+  assert.equal(fixed.total, 0);
+  assert.equal((await patch(gate(fixed.id))).readiness.ready, true);
+
+  // Unversioned evidence from non-SARIF importers remains usable.
+  const npm = await call("quality/security-reports", "POST", {
+    name: "Dependencies", format: "npm-audit", commitSha,
+    report: { auditReportVersion: 2, vulnerabilities: {}, metadata: {
+      vulnerabilities: { critical: 0, high: 0, moderate: 0, low: 0, info: 0, total: 0 },
+    } },
+  }, 201, ci);
+  assert(!("sarifParserVersion" in npm));
+  assert.equal((await patch(gate(npm.id))).readiness.ready, true);
+  const nessus = await call("quality/security-reports", "POST", {
+    name: "Infrastructure", format: "nessus", commitSha,
+    report: '<NessusClientData_v2><Report name="test"><ReportHost name="fixture">' +
+      '<ReportItem pluginID="101" severity="1"/></ReportHost></Report></NessusClientData_v2>',
+  }, 201, ci);
+  assert(!("sarifParserVersion" in nessus));
+  assert.equal((await patch(gate(nessus.id))).readiness.ready, true);
+
   await prisma.qualityPolicy.update({ where: { workspaceId }, data: { vulnerabilityThreshold: "report" } });
   const ungraded = await submit([]);
   assert.equal((await patch(gate(ungraded.id))).securityGate.status, "reported");
@@ -141,11 +179,15 @@ await withHostedAuth("test", async ({ prisma }) => {
   const saved = await prisma.labRecord.findUniqueOrThrow({ where });
   for (const [data, expected] of [
     ["{", "invalid"],
+    [JSON.stringify({ ...JSON.parse(saved.data), sarifParserVersion: undefined }), "invalid"],
+    [JSON.stringify({ ...JSON.parse(saved.data), sarifParserVersion: 1 }), "invalid"],
+    [JSON.stringify({ ...JSON.parse(saved.data), sarifParserVersion: 3 }), "invalid"],
     [JSON.stringify({ ...JSON.parse(saved.data), total: 1 }), "invalid"],
     [JSON.stringify({ ...JSON.parse(saved.data), commitSha: "1234567" }), "mismatch"],
   ]) {
     await prisma.labRecord.update({ where, data: { data } });
     assert.equal((await get()).securityGate.status, expected);
+    await patch(gate(passed.id), 400);
     await approve(409);
   }
   await prisma.labRecord.delete({ where });

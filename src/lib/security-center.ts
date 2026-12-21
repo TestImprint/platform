@@ -21,7 +21,7 @@ export function sameSeries(report: ImportedReport, other: ImportedReport) {
   return report.name === other.name && report.format === other.format;
 }
 
-function complete(report: ImportedReport) {
+export function complete(report: ImportedReport) {
   return report.coverageComplete !== false && typeof report.coverageKey === "string" && /^[a-f0-9]{64}$/.test(report.coverageKey) && !report.truncated && report.findings.length === report.total &&
     report.findings.every(f => f.fingerprint && /^[a-f0-9]{64}$/.test(f.fingerprint)) &&
     new Set(report.findings.map(f => f.fingerprint)).size === report.total;

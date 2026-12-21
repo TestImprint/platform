@@ -85,9 +85,12 @@ try {
   }
 
   const capabilities = await api("/api/quality/security-scans/capabilities");
-  assert.deepEqual(capabilities.targets, [{ id: target.id, name: target.name, host: target.host, ports: [port] }]);
+  const { configHash } = capabilities.targets[0];
+  assert.match(configHash, /^[a-f0-9]{64}$/);
+  assert.deepEqual(capabilities.targets, [{ id: target.id, name: target.name, host: target.host, ports: [port], configHash }]);
   assert.deepEqual((await api("/api/quality/security-scans/capabilities", { as: foreign })).targets, []);
   const launch = { targetId: target.id, authorized: true };
+  await api("/api/quality/security-scans", { method: "POST", body: { ...launch, targetConfigHash: "f".repeat(64) }, status: 409 });
   await api("/api/quality/security-scans", { as: viewer, method: "POST", body: launch, status: 403 });
   await api("/api/quality/security-scans", { as: foreign, method: "POST", body: launch, status: 404 });
   await api("/api/quality/security-scans", { method: "POST", body: { targetId: target.id }, status: 400 });
@@ -106,7 +109,9 @@ try {
     as: adminKey, method: "POST", body: { version: adminQueued.version },
   })).scan.status, "canceled");
 
-  const queued = (await api("/api/quality/security-scans", { method: "POST", body: launch, status: 201 })).scan;
+  const queued = (await api("/api/quality/security-scans", {
+    method: "POST", body: { ...launch, targetConfigHash: configHash }, status: 201,
+  })).scan;
   assert.equal(queued.status, "queued");
   assert.equal((await api("/api/quality/security-scans", { as: foreign })).scans.length, 0);
   await runQualityLabJob(queued.id);
@@ -129,6 +134,7 @@ try {
   assert(!JSON.stringify(report).includes(target.host));
 
   process.env.QUALITY_LAB_NETWORK_TARGETS = JSON.stringify({ [owner.workspaceId]: [{ ...target, tlsPorts: [port] }] });
+  await api("/api/quality/security-scans", { method: "POST", body: { ...launch, targetConfigHash: configHash }, status: 409 });
   const incomplete = (await api("/api/quality/security-scans", { method: "POST", body: launch, status: 201 })).scan;
   await runQualityLabJob(incomplete.id);
   const unavailable = (await api("/api/quality/security-scans/" + incomplete.id)).scan;

@@ -51,6 +51,14 @@ await withHostedAuth("production", async ({ prisma }) => {
         vulnerabilities: { critical: 0, high: 0, moderate: 0, low: 0, info: 0, total: 0 },
       } },
     });
+    const legacy = await write("quality/security-reports", {
+      name: "Old SARIF", format: "sarif", commitSha,
+      report: { version: "2.1.0", runs: [{ tool: { driver: { name: "Fixture" } }, results: [] }] },
+    });
+    const original = await prisma.labRecord.findUniqueOrThrow({ where: { id: legacy.id } });
+    const summary = JSON.parse(original.data);
+    delete summary.sarifParserVersion;
+    await prisma.labRecord.update({ where: { id: legacy.id }, data: { data: JSON.stringify(summary) } });
     await page.goto(origin + "/dashboard/releases/" + release.id);
     const button = name => page.getByRole("button", { name, exact: true });
     const security = page.getByRole("region", { name: "Release security" });
@@ -63,6 +71,8 @@ await withHostedAuth("production", async ({ prisma }) => {
     await button("Require a report").click();
     await expect(approve).toBeDisabled();
     await security.getByLabel("Release commit SHA").fill(commitSha);
+    await expect(security.getByText(/Reimport older SARIF reports/)).toBeVisible();
+    await expect(security.locator("option").filter({ hasText: "Old SARIF" })).toHaveCount(0);
     await button("Save requirement").click();
     await expect(security.getByText("Blocked", { exact: true })).toBeVisible();
     await expect(approve).toBeDisabled();

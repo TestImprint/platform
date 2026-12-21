@@ -1,0 +1,45 @@
+import { createHash } from "node:crypto";
+import { createSecurityCollector, type SecurityCollector } from "../security-policy";
+
+// Match only the responses actually observed. Keep this in the runner so the
+// browser-side HAR reader never needs Node APIs or access to test-run data.
+export function createRunSecurityCollector(
+  policy: Parameters<typeof createSecurityCollector>[0],
+  flowId: string,
+): SecurityCollector | undefined {
+  const collector = createSecurityCollector(policy);
+  if (!collector) return;
+  const responses: string[] = [];
+  let comparable = true;
+  return {
+    observe(kind, rawUrl, headers, method, stepId) {
+      collector.observe(kind, rawUrl, headers);
+      if (!comparable) return;
+      if (responses.length >= 20_000 || !method || !URL.canParse(rawUrl)) {
+        comparable = false;
+        return;
+      }
+      const url = new URL(rawUrl);
+      if (url.protocol !== "https:" && url.protocol !== "http:") {
+        comparable = false;
+        return;
+      }
+      // Omit credentials, query values, fragments, headers and bodies. Retain
+      // only a digest for each observation until the final aggregate is built.
+      responses.push(createHash("sha256").update(JSON.stringify([
+        kind, method.toUpperCase(), stepId ?? null, url.origin, url.pathname,
+      ])).digest("hex"));
+    },
+    unavailable(kind) {
+      comparable = false;
+      collector.unavailable(kind);
+    },
+    report() {
+      const report = collector.report();
+      if (!comparable || !responses.length || responses.length !== report.documents + report.apiResponses) return report;
+      const observedScope = createHash("sha256")
+        .update(JSON.stringify(["run-responses-v1", flowId, responses.slice().sort()])).digest("hex");
+      return { ...report, observedScope };
+    },
+  };
+}

@@ -20,12 +20,13 @@ export type SecurityReport = {
   status: "passed" | "failed" | "unavailable";
   documents: number;
   apiResponses: number;
+  observedScope?: string;
   checks: { id: SecurityCheck; passed: number; failed: number; unavailable: number }[];
 };
 type Policy = { securityMode?: string; securityChecks?: string | readonly string[] };
 type Kind = "document" | "api";
 export type SecurityCollector = {
-  observe(kind: Kind, url: string, headers: Record<string, string>): void;
+  observe(kind: Kind, url: string, headers: Record<string, string>, method?: string, stepId?: string): void;
   unavailable(kind: Kind): void;
   report(): SecurityReport;
 };
@@ -136,7 +137,7 @@ function count(value: unknown): value is number {
 // copying any unsupported fields from a private connector into run evidence.
 export function readSecurityReport(value: unknown): SecurityReport | null {
   if (!value || typeof value !== "object") return null;
-  const { mode, documents, apiResponses, checks } = value as Partial<SecurityReport>;
+  const { mode, documents, apiResponses, checks, observedScope } = value as Partial<SecurityReport>;
   if ((mode !== "report" && mode !== "enforce") || !count(documents) || !count(apiResponses) ||
       !Array.isArray(checks) || !checks.length || checks.length > SECURITY_CHECKS.length) return null;
   const rows: SecurityReport["checks"] = [];
@@ -147,7 +148,8 @@ export function readSecurityReport(value: unknown): SecurityReport | null {
         passed + failed + unavailable !== documents + (documentOnly(id) ? 0 : apiResponses)) return null;
     rows.push({ id, passed, failed, unavailable });
   }
-  return { mode, documents, apiResponses, checks: rows, status: outcome(rows) };
+  return { mode, documents, apiResponses, checks: rows, status: outcome(rows),
+    ...(typeof observedScope === "string" && /^[0-9a-f]{64}$/.test(observedScope) && { observedScope }) };
 }
 
 export function securityForPolicy(policy: Policy, value: unknown): SecurityReport | undefined {

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/fetch-json";
 import type { ReleaseDetail } from "@/lib/release-api";
 import type { ReportList } from "@/lib/security-center";
-import { reportFormatNames } from "@/lib/security-formats";
+import { reportFormatNames, SARIF_PARSER_VERSION } from "@/lib/security-formats";
 import { ErrorMessage, usePlanningAction } from "./PlanningUI";
 import { StateLabel } from "./releaseUi";
 
@@ -41,7 +41,8 @@ function GateEditor({ release, workspaceId, setEditing }: Pick<Props, "release" 
     queryFn: ({ signal }) => fetchJson<ReportList>("/api/quality/security-reports", { signal, cache: "no-store", headers: { "X-Workspace": workspaceId } }),
   });
   const commitSha = sha.trim().toLowerCase();
-  const reports = data?.reports.filter(item => item.commitSha && (!commitSha || item.commitSha === commitSha)) ?? [];
+  const matching = data?.reports.filter(item => item.commitSha && (!commitSha || item.commitSha === commitSha)) ?? [];
+  const reports = matching.filter(item => item.format !== "sarif" || item.sarifParserVersion === SARIF_PARSER_VERSION);
   const selected = reports.find(item => item.id === reportId);
   const pinned = !selected && reportId && reportId === gate?.reportId && gate.report;
   const valid = /^[a-f0-9]{7,64}$/.test(commitSha) && (!reportId || !!selected || !!pinned);
@@ -79,6 +80,7 @@ function GateEditor({ release, workspaceId, setEditing }: Pick<Props, "release" 
             </option>)}
           </select>
         </label>
+        {matching.length !== reports.length && <p>Reimport older SARIF reports to use them for release approval.</p>}
         {isLoading ? <p role="status">Loading reports…</p> : error ? (
           <p role="alert">Couldn’t load reports. <button type="button" className="rl-link" onClick={() => void refetch()}>Retry</button></p>
         ) : selected ? (

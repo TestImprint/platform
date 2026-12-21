@@ -120,7 +120,7 @@ export async function executeZap(raw: unknown, signal?: AbortSignal) { const inp
   // This preflight validates the target. ZAP follows links itself; constrain its container/network separately.
   const configured = baselineZapCommand();
   if (!zapAllowedOrigins(String(object(raw)._workspaceId || "")).includes(url.origin)) throw new Error("An administrator must explicitly allow this exact ZAP target origin."); await testingServiceRequest({ url: url.toString(), signal, timeoutMs: 3000, maxBytes: 1024 * 1024 });
-  const directory = await mkdtemp(join(tmpdir(), "testimprint-zap-")); try { const report = join(directory, "zap.json"), command = configured.map(value => value.replaceAll("{target}", url.toString())); const code = await runCommand(command, directory, report, signal); if (![0, 1, 2].includes(code)) throw new Error(`ZAP did not complete scanning (exit ${code}).`); const rawReport = await readReport(report); requireZapReportOrigin(rawReport, url.origin); const result = parseZapReport(rawReport, input.maximumRisk); return { ...result, exitCode: code, invocationId: randomUUID() }; } finally { await rm(directory, { recursive: true, force: true }); } }
+  const directory = await mkdtemp(join(tmpdir(), "testimprint-zap-")); try { const report = join(directory, "zap.json"), command = configured.map(value => value.replaceAll("{target}", url.toString())); const code = await runCommand(command, directory, report, signal); if (![0, 1, 2].includes(code)) throw new Error(`ZAP did not complete scanning (exit ${code}).`); const rawReport = await readReport(report); requireZapReportOrigin(rawReport, url.origin); const result = parseZapReport(rawReport, input.maximumRisk, url.origin); return { ...result, exitCode: code, invocationId: randomUUID() }; } finally { await rm(directory, { recursive: true, force: true }); } }
 
 /** Active scanning is an operator-installed, isolated ZAP full-scan command. The target preflight does not contain the scanner's own egress. */
 export async function executeZapActive(raw: unknown, signal?: AbortSignal) {
@@ -149,7 +149,7 @@ export async function executeZapActive(raw: unknown, signal?: AbortSignal) {
     if (![0, 1, 2].includes(code)) throw new Error(`Active ZAP scan did not complete (exit ${code}).`);
     const rawReport = await readReport(report);
     requireZapReportOrigin(rawReport, url.origin);
-    const result = parseZapReport(rawReport, input.maximumRisk);
+    const result = parseZapReport(rawReport, input.maximumRisk, url.origin);
     signal?.throwIfAborted();
     const coverageUnverified = result.alerts.length === 0;
     return { ...result, mode: "active" as const, exitCode: code, invocationId: randomUUID(),

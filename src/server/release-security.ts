@@ -2,7 +2,7 @@ import type { Prisma, Release } from "@prisma/client";
 import { z } from "zod";
 import type { ReleaseSecurityGate } from "../lib/release-api";
 import { VULNERABILITY_THRESHOLDS } from "../lib/security-policy";
-import { SECURITY_REPORT_FORMATS } from "../lib/security-formats";
+import { SARIF_PARSER_VERSION, SECURITY_REPORT_FORMATS } from "../lib/security-formats";
 import { prisma } from "./db";
 
 const commitSha = z.string().trim().regex(/^[a-f0-9]{7,64}$/i, "Enter the exact commit SHA used by CI.").toLowerCase();
@@ -14,6 +14,7 @@ export const releaseSecurityInput = z.object({
 const count = z.number().int().nonnegative().max(20_000);
 const summary = z.object({
   format: z.enum(SECURITY_REPORT_FORMATS),
+  sarifParserVersion: z.number().optional(),
   commitSha: commitSha.nullable(),
   threshold: z.enum(VULNERABILITY_THRESHOLDS),
   blocking: count,
@@ -41,6 +42,9 @@ export async function readReleaseSecurity(
   const parsed = summary.safeParse(value);
   if (!parsed.success) return { ...gate, status: "invalid" };
   const { commitSha, threshold, blocking, total, counts, format } = parsed.data;
+  if (format === "sarif" && parsed.data.sarifParserVersion !== SARIF_PARSER_VERSION) {
+    return { ...gate, status: "invalid" };
+  }
   if (!commitSha || commitSha !== securityCommitSha) return { ...gate, status: "mismatch" };
 
   // Counts describe every finding, even if only the first 100 labels are retained.

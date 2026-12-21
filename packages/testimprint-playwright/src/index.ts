@@ -57,8 +57,8 @@ async function upload(url: URL, key: string, body: string, count: number, report
         : [401, 403].includes(response.status) ? " Check the API key and workspace permissions." : "";
       throw new ReportError("Upload failed (HTTP " + response.status + ")." + hint);
     }
-    const receipt = await response.json().catch(() => null) as { imported?: number; duplicate?: boolean } | null;
-    if (!receipt || !validReceipt(receipt, reportId, count, false)) throw new ReportError("Import count was not confirmed. Check the report in TestImprint.");
+    const receipt = await response.json().catch(() => null) as { imported?: number; reportId?: string; duplicate?: boolean } | null;
+    if (!receipt || !validReceipt(receipt, reportId, count, false)) throw new ReportError("Report ID or import count was not confirmed. Check the report in TestImprint.");
     return receipt.duplicate ? "Already imported" : "Uploaded";
   }
 }

@@ -85,6 +85,7 @@ try {
     const failed = Number(!!missingHeaderPath);
     assert.deepEqual(requests, [...(web ? ["/"] : []), ...(api ? ["/data"] : [])]);
     assert.equal(security.mode, "enforce");
+    assert.match(security.observedScope, /^[0-9a-f]{64}$/);
     assert.equal(security.documents, web);
     assert.equal(security.apiResponses, api);
     assert.equal(security.status, failed ? "failed" : "passed");

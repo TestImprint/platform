@@ -46,6 +46,8 @@ Choose **Accept latest definition & retest** to freeze the current case revision
 
 In a draft or active release, open **Security evidence → Require a report**. Enter the exact commit SHA used by CI and select a matching [imported report](quality-lab.md#vulnerability-reports). You can save the requirement before a report arrives. Use the full SHA when possible. A shortened SHA must match the uploaded value exactly, including its length.
 
+**Upgrading to RC8** requires a fresh import of any SARIF report pinned before RC8. Older summaries lack the evidence needed to verify severity overrides and appear as invalid. Import the original report for the release commit, then use **Edit requirement** to attach it again. Other report formats keep their original eligibility.
+
 Only a passing report evaluated against a severity threshold satisfies the requirement. Missing, invalid, mismatched, failed and report-only evidence blocks approval. Use **Edit requirement** to attach a replacement after retesting. A later upload never replaces the selected report automatically. Verify the source, analysis scope and threshold with your CI system before approving. The commit label comes from the uploader.
 
 A signed-in member with both **Edit test plans and releases** and **Manage quality** can change the requirement or approve a release. Existing releases have no security requirement until one is added.

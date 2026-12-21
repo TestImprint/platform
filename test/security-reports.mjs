@@ -28,7 +28,7 @@ for (const raw of [null, false, 0, {}, [], "", "{\"broken\": \"" + text, { value
 rejected(raw => parseSecurityReport("not-supported", raw), npm({}));
 
 assert.deepEqual(audit(npm({})), { format: "npm-audit", total: 0, counts: zero, findings: [], truncated: false });
-assert.deepEqual(parse(sarif([])), { format: "sarif", total: 0, counts: zero, findings: [], truncated: false });
+assert.deepEqual(parse(sarif([])), { format: "sarif", sarifParserVersion: 2, total: 0, counts: zero, findings: [], truncated: false });
 const report = npm({
   "demo-lib": {
     name: "demo-lib", severity: "critical", nodes: [text],
@@ -69,6 +69,45 @@ assert.doesNotMatch(JSON.stringify(sarifSummary), absent);
 assert.equal(parse({ ...fixture, runs: [...fixture.runs, ...fixture.runs] }).total, 6);
 assert.equal(parse(sarif([{ ruleId: "CWE-79", message }])).counts.moderate, 1);
 assert.equal(parse(sarif([{ ruleId: "CWE-79", message }], {}, [{ id: "CWE-79", defaultConfiguration: { level: "error" } }])).counts.high, 1);
+const rule = { id: "CWE-79", defaultConfiguration: { level: "warning" } };
+const result = { ruleId: rule.id, message };
+const invocation = (configuration, descriptor = { id: rule.id }) => ({
+  executionSuccessful: true, ruleConfigurationOverrides: [{ descriptor, configuration }],
+});
+const high = invocation({ level: "error" }, { index: 0 });
+const low = invocation({ level: "note" });
+const withOverrides = (invocations, fields = {}, driverRule = rule) =>
+  sarif([{ ...result, ...fields }], { invocations }, [driverRule]);
+assert.equal(parse(withOverrides([low, high], { provenance: { invocationIndex: 1 } })).counts.high, 1);
+assert.equal(parse(withOverrides([high])).counts.high, 1, "a single invocation is implicit");
+assert.equal(parse(withOverrides([low], {}, { ...rule, defaultConfiguration: { level: "error" } })).counts.low, 1);
+assert.equal(parse(withOverrides([high], { level: "note" })).counts.low, 1);
+assert.equal(parse(withOverrides([low], { level: "error" })).counts.high, 1);
+assert.equal(parse(withOverrides([high], { properties: { "security-severity": 9 } })).counts.critical, 1);
+assert.equal(parse(withOverrides([invocation({ enabled: true })])).counts.moderate, 1);
+for (const raw of [
+  withOverrides([high, low]), withOverrides([high], { provenance: { invocationIndex: -1 } }),
+  ...[null, "0", -2, 0.5, 1].map(invocationIndex => withOverrides([high], { provenance: { invocationIndex } })),
+  withOverrides([{ ...high, ruleConfigurationOverrides: [...high.ruleConfigurationOverrides, ...low.ruleConfigurationOverrides] }]),
+  withOverrides([invocation({ level: "error" }, { index: 1 })]),
+  withOverrides([invocation({ level: "error" }, { index: 0, id: "other" })]),
+  withOverrides([invocation({ level: "error" }, { id: rule.id, toolComponent: { index: 1 } })]),
+  withOverrides([invocation({ level: "urgent" })]), withOverrides([invocation({ enabled: 1 })]),
+  withOverrides([invocation(null)]), withOverrides([], {}, { ...rule, defaultConfiguration: { enabled: "false" } }),
+]) rejected(parse, raw);
+
+// Baseline-only findings must not outrank a current result at the same location.
+const old = { ...result, level: "error", baselineState: "absent" };
+assert.equal(parse(sarif([old])).total, 0);
+for (const baselineState of ["new", "updated", "unchanged"]) {
+  const current = { ...result, baselineState, level: "note" };
+  assert.deepEqual(parse(sarif([old, current])).counts, { ...zero, low: 1 });
+}
+for (const baselineState of ["missing", "", null, false, []]) rejected(parse, sarif([{ ...result, baselineState }]));
+rejected(parse, sarif([{ baselineState: "absent" }]));
+rejected(parse, sarif([old, result]));
+rejected(parse, sarif([result, old]));
+
 const identify = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const location = (uri, line, column = 1) => ({ physicalLocation: {
   artifactLocation: { uri }, region: { startLine: line, startColumn: column },
@@ -108,6 +147,26 @@ const runA = scopedSarif(scopeA, [sameLocation]).runs[0];
 const runB = scopedSarif("b".repeat(64), [sameLocation]).runs[0];
 const runNewVersion = scopedSarif(scopeA, [sameLocation], "1.0.1").runs[0];
 const combined = runs => parseSecurityReport("sarif", { version: "2.1.0", runs }, identify);
+const artifacts = ["private-fixture-a.ts", "private-fixture-b.ts"].map((uri, index) =>
+  ({ location: { index, uri, uriBaseId: "private-fixture-src" } }));
+const at = (artifactLocation, startLine = 5) => ({ ...result,
+  locations: [{ physicalLocation: { artifactLocation, region: { startLine } } }] });
+const located = results => combined([{ ...runA, artifacts, results }]);
+const indexed = located([at({ index: 0 }), at({ index: 1 }), at({ index: 1 }, 8)]);
+assert.equal(indexed.total, 3);
+assert.doesNotMatch(JSON.stringify(indexed), absent);
+const inline = artifacts.map(({ location: { uri, uriBaseId } }) => ({ uri, uriBaseId }));
+assert.deepEqual(indexed, combined([{ ...runA, results: [at(inline[0]), at(inline[1]), at(inline[1], 8)] }]));
+assert.equal(located([at({ index: 0 }), at(inline[0]), at(artifacts[0].location)]).total, 1);
+assert.equal(located([at({ index: 0 }), at({ ...inline[0], uriBaseId: "other" })]).total, 2);
+for (const ref of [
+  {}, { index: 2 }, { index: -1 }, { index: "0" }, { index: 0.5 }, { index: null },
+  { index: 0, uri: "other" }, { index: 0, uriBaseId: "other" }, { uri: "a.ts", uriBaseId: 0 },
+]) rejected(located, [at(ref)]);
+for (const entry of [{}, { location: {} }, { location: { index: 1, uri: "a.ts" } },
+  { location: { uri: "file.ts" }, parentIndex: 1 }]) {
+  rejected(parse, sarif([at({ index: 0 })], { artifacts: [entry] }));
+}
 assert.equal(combined([runA, runA]).total, 1, "duplicate runs with identical coverage merge");
 for (const other of [runB, runNewVersion]) {
   const rows = combined([runA, other]);

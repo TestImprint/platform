@@ -35,7 +35,7 @@ app.onError((error, context) => context.json({ error: error.message }, error ins
 let requests = 0;
 const servers = [];
 const originByScenario = {};
-for (const scenario of ["safe", "vulnerable", "missing", "failed", "wrong-origin", "no-site-name", "no-metadata", "preflight-404", "slow"]) {
+for (const scenario of ["safe", "vulnerable", "missing", "failed", "wrong-origin", "no-site-name", "no-metadata", "malformed", "preflight-404", "slow"]) {
   const server = createServer((_request, response) => {
     requests++;
     response.writeHead(scenario === "preflight-404" ? 404 : 200, { "Content-Type": "text/html" });
@@ -62,6 +62,7 @@ const vulnerable = scenario === "/vulnerable" || scenario === "/slow";
 const site = { "@name": scenario === "/wrong-origin" ? "http://unapproved.example" : new URL(target).origin,
   alerts: vulnerable ? [{ pluginid: "40012", name: "Cross Site Scripting (Reflected)", riskcode: "3",
     confidence: "High", instances: [{ uri: target, attack: "PRIVATE_ATTACK_PROBE" }] }] : [] };
+if (scenario === "/malformed") site.alerts = [{ riskcode: null, instances: [] }];
 if (scenario === "/no-site-name") delete site["@name"];
 const document = { "@programName": "ZAP", "@version": "2.17.0", "@generated": "Sun, 20 Dec 2026 12:00:00", site: [site] };
 if (scenario === "/no-metadata") delete document["@generated"];
@@ -153,7 +154,7 @@ try {
   assert.equal(safeResult.data.result.gate.passed, false, "A zero-alert traditional report cannot prove active coverage.");
   assert.equal(await invocations(), 2);
 
-  for (const path of ["/missing", "/failed", "/wrong-origin", "/no-site-name", "/no-metadata"]) {
+  for (const path of ["/missing", "/failed", "/wrong-origin", "/no-site-name", "/no-metadata", "/malformed"]) {
     const queued = await api("/jobs", activeJob(path), 201);
     await runQualityLabJob(queued.id);
     const failed = await api(`/jobs/${queued.id}`, undefined, 200);

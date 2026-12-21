@@ -12,6 +12,7 @@ import {
   VULNERABILITY_THRESHOLDS, type SecurityCheck, type VulnerabilityThreshold,
 } from "../../lib/security-policy";
 import { parseSecurityReport, type SecurityReportSummary } from "../../lib/security-reports";
+import { SARIF_PARSER_VERSION } from "../../lib/security-formats";
 import { summarizeAssessment } from "../../lib/security-assessment-report";
 import { requireWorkspacePermission } from "../authorization";
 import { prisma } from "../db";
@@ -28,6 +29,7 @@ import { emitRunCompleted } from "../events/hooks";
 import { getQualityVerdict } from "../quality-verdict";
 import { freezeFlowDefinition, freezeRunEnvironment } from "../definitions";
 import { networkScanSchema } from "../../lib/quality-lab/types";
+import { targetRevision } from "../security-target-approval";
 import { cancelSecurityScan, createSecurityScan, getSecurityScan, listSecurityScans, securityScanCapabilities } from "../security-scans";
 
 export const qualityRoutes = new Hono<AppEnv>();
@@ -217,9 +219,9 @@ qualityRoutes.post("/security-scans", requireAuth, requireWorkspacePermission("r
   if (!c.get("workspacePermissions").includes("quality:manage")) {
     return c.json({ error: "Network scans require quality:manage permission." }, 403);
   }
-  const input = await readJsonWithSchema(c, networkScanSchema);
+  const input = await readJsonWithSchema(c, networkScanSchema.extend({ targetConfigHash: targetRevision }));
   c.header("Cache-Control", "private, no-store");
-  return c.json(await createSecurityScan(c.get("workspaceId"), c.get("userId"), input.targetId), 201);
+  return c.json(await createSecurityScan(c.get("workspaceId"), c.get("userId"), input.targetId, input.targetConfigHash), 201);
 });
 
 qualityRoutes.post("/security-scans/:id/cancel", requireAuth,
@@ -281,7 +283,14 @@ qualityRoutes.get("/security-reports", requireAuth, async c => {
     rows.push(row);
   }
   c.header("Cache-Control", "private, no-store");
-  return c.json({ threshold, reports: rows.map(({ data, ...row }) => ({ ...JSON.parse(data), ...row })) });
+  return c.json({ threshold, reports: rows.map(({ data, ...row }) => {
+    const summary = JSON.parse(data) as SecurityReportSummary;
+    if ((summary.format === "run-checks" && summary.runScopeVersion !== 1) ||
+        (summary.format === "sarif" && summary.sarifParserVersion !== SARIF_PARSER_VERSION)) {
+      delete summary.coverageKey;
+    }
+    return { ...summary, ...row };
+  }) });
 });
 
 qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission("runs:execute"), async c => {

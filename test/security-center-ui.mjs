@@ -233,6 +233,31 @@ await withHostedAuth("production", async ({ prisma }) => {
     await expect(dialog.getByRole("link", { name: "View on NVD" })).toHaveAttribute("href", "https://nvd.nist.gov/vuln/detail/CVE-2024-1234");
     await expect(dialog.getByRole("link", { name: "View KEV source" })).toHaveAttribute("href", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog");
     expect(advisoryRequests).toBe(1);
+
+    // The latest incomplete report must not hide an older usable baseline or imply a drop in findings.
+    const summary = {
+      format: "network", name: "Sample service", status: "passed", threshold: "high", blocking: 0,
+      counts: { critical: 0, high: 0, moderate: 0, low: 0, info: 0 }, findings: [], total: 0,
+      truncated: false, coverageKey: "a".repeat(64), coverageComplete: true, commitSha: null,
+    };
+    const reports = [
+      { id: "latest" },
+      { id: "partial", coverageComplete: false },
+      { id: "truncated", truncated: true },
+      { id: "legacy", coverageKey: undefined },
+      { id: "corrupt", total: 1, findings: [{ id: "sample", severity: "low" }] },
+      { id: "previous" },
+    ].map((r, i) => ({ ...summary, ...r, createdAt: new Date(Date.UTC(2026, 10, 20 - i)).toISOString() }));
+    await page.route(url => url.pathname === "/api/quality/security-reports", route =>
+      route.fulfill({ status: 200, json: { threshold: "high", reports } }));
+    await page.goto(origin + "/dashboard/security");
+    await expect(main.getByText("2 comparable reports")).toBeVisible();
+    await expect(main.getByLabel("Compare with")).toHaveValue("previous");
+    await expect(main.getByLabel("Compare with").getByRole("option")).toHaveCount(1);
+    await reportPicker.selectOption("partial");
+    await expect(main.getByText("Coverage incomplete", { exact: true })).toBeVisible();
+    await expect(main.getByText("0 comparable reports")).toBeVisible();
+    await expect(main.getByLabel("Compare with")).toBeDisabled();
     expect(errors).toEqual([]);
     console.log("Security dashboard passed assessments, imports, comparison, controls, assignment, lazy Nessus advisories, downloads and responsive layouts.");
   } catch (error) {

@@ -91,6 +91,29 @@ unavailable(sarif("different", [first, second, ["private-driver-4", []]]), oldRu
 unavailable(sarif("other", [first, second, third], identify("workspace-2")), oldRules);
 unavailable(audit("rotated", [["widget", "high"]], identify("rotated")), after);
 
+// Removing a rule from the scan is not evidence of remediation. Include
+// configuration even for invocations without any current findings.
+function configured(id, enabled, overrides, results = []) {
+  const driver = { name: "Fixture", rules: [
+    { id: "X1", defaultConfiguration: { enabled, level: "error" } }, { id: "X2" },
+  ] };
+  const invocations = [{ executionSuccessful: true, ruleConfigurationOverrides: overrides }];
+  return report(id, parseSecurityReport("sarif", {
+    version: "2.1.0", runs: [{ tool: { driver }, invocations, results }],
+  }, identify()));
+}
+const hit = { ruleId: "X1", message: { text: privateNote } };
+const enabled = configured("baseline", true, [], [hit]);
+const disabled = { descriptor: { index: 0 }, configuration: { enabled: false } };
+const downgraded = { descriptor: { id: "X2" }, configuration: { level: "note" } };
+unavailable(configured("disabled", false, []), enabled);
+unavailable(configured("override", true, [disabled]), enabled);
+unavailable(configured("level", true, [downgraded]), enabled);
+assert.equal(configured("ordered", true, [disabled, downgraded]).coverageKey,
+  configured("reversed", true, [downgraded, disabled]).coverageKey);
+const absent = configured("fixed", undefined, [], [{ ...hit, baselineState: "absent" }]);
+assert.deepEqual(compareReports(absent, enabled).items.map(item => item.change), ["resolved"]);
+
 // A plugin can affect fewer hosts while the set of assessed hosts stays the same.
 const hostA = ["private-host-a", [[101, 4], [102, 1]]];
 const hostB = ["private-host-b", [[101, 2]]];

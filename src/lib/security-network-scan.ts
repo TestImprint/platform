@@ -143,15 +143,22 @@ function targetConfigs(workspaceId: string): TargetConfig[] {
   }
 }
 
-/** Only operator-configured, workspace-scoped targets are available to callers. */
-export function getApprovedSecurityTargets(workspaceId: string): ApprovedSecurityTarget[] {
-  return targetConfigs(workspaceId).map(({ id, name, host, ports }) => ({ id, name, host, ports }));
+function configHash(target: TargetConfig) {
+  return createHash("sha256").update(JSON.stringify(target)).digest("hex");
+}
+
+/** Build the displayed destination and its optional approval revision from the same snapshot. */
+export function getApprovedSecurityTargets(workspaceId: string, revision?: (hash: string) => string) {
+  return targetConfigs(workspaceId).map(target => {
+    const { id, name, host, ports } = target;
+    return { id, name, host, ports, ...(revision && { configHash: revision(configHash(target)) }) };
+  });
 }
 
 /** Freeze the entire destination and TLS policy when a job is queued. */
 export function securityTargetConfigHash(workspaceId: string, targetId: string): string | null {
   const target = targetConfigs(workspaceId).find(value => value.id === targetId);
-  return target ? createHash("sha256").update(JSON.stringify(target)).digest("hex") : null;
+  return target ? configHash(target) : null;
 }
 
 function cancelled(signal: AbortSignal): Error {

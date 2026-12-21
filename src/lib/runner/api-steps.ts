@@ -167,7 +167,7 @@ async function requestApi(api: ApiRequestDefinition, allowPrivate: boolean, sign
       request.on("error", reject);
       request.end(body);
     });
-    if (![301, 302, 303, 307, 308].includes(result.status) || !result.headers.location) return { ...result, url: resolved.url };
+    if (![301, 302, 303, 307, 308].includes(result.status) || !result.headers.location) return { ...result, url: resolved.url, method };
     const next = new URL(result.headers.location, resolved.url);
     if (next.origin !== resolved.url.origin) throw new Error("Cross-origin API redirects are blocked.");
     if (redirects === 3) throw new Error("Too many API redirects.");
@@ -222,7 +222,7 @@ export async function executeApiStep(step: FlowStep, context: ApiExecutionContex
     context.apiResults[step.id].assertions.push({ label: "HTTP request", passed: false, message: maskText(error instanceof Error ? error.message : "Request could not complete.", context.secretValues) });
     throw new Error(context.apiResults[step.id].assertions[0].message);
   }
-  context.security?.observe("api", response.url.href, response.headers);
+  context.security?.observe("api", response.url.href, response.headers, response.method, step.id);
   let json: unknown;
   try { json = JSON.parse(response.text); } catch { json = undefined; }
   const assertions: ApiStepResult["assertions"] = [];

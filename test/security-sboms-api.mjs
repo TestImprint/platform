@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { withHostedAuth } from "./fixtures/hosted-auth-fixture.mjs";
 
 const origin = "https://sbom.example.test";
@@ -24,6 +25,7 @@ await withHostedAuth("test", async ({ prisma }) => {
     HEALTH_TICK_DISABLED: "1", SECURITY_SCAN_SCHEDULER_DISABLED: "1" });
   const { app } = await import("../src/server/app.ts");
   const { createSessionToken } = await import("../src/server/auth.ts");
+  const { decryptSecret, encryptSecret } = await import("../src/server/secret-crypto.ts");
   const { hashOpaqueToken } = await import("../src/server/connector-auth.ts");
   const { readReleaseSecurity } = await import("../src/server/release-security.ts");
   async function account(name, role = "owner", existingWorkspaceId) {
@@ -111,6 +113,25 @@ await withHostedAuth("test", async ({ prisma }) => {
   assert.deepEqual(await request(preflight(1)), { status: "available", index: 1,
     name: "@team/" + privateName, version: privateVersion });
   assert.deepEqual(await request(preflight(2)), { status: "unsupported", index: 2 });
+  const authKey = process.env.AUTH_SECRET;
+  const data = JSON.parse(stored.data);
+  const { coordinates } = JSON.parse(decryptSecret(data.encryptedCoordinates));
+  const legacyDigest = createHmac("sha256", authKey).update(JSON.stringify(["security-sbom-coordinates-v1",
+    owner.workspaceId, data.format, data.specVersion, data.total, data.npmEligible,
+    data.ecosystems, data.components])).digest("hex");
+  const legacy = { ...data, encryptedCoordinates: encryptSecret(JSON.stringify({
+    workspaceId: owner.workspaceId, inventoryDigest: legacyDigest, coordinates,
+  })) };
+  await prisma.labRecord.update({ where: { id: created.id }, data: { data: JSON.stringify(legacy) } });
+  assert.equal((await request(preflight(1))).name, "@team/" + privateName);
+  try {
+    process.env.AUTH_SECRET = "different-hosted-auth-test-secret-after-rotation";
+    const actor = { token: await createSessionToken(owner.userId, owner.workspaceId) };
+    // The original key is required to verify a legacy envelope.
+    await request(preflight(1), { actor, status: 503 });
+    await prisma.labRecord.update({ where: { id: created.id }, data: { data: stored.data } });
+    assert.equal((await request(preflight(1), { actor })).name, "@team/" + privateName);
+  } finally { process.env.AUTH_SECRET = authKey; }
   const swappedBom = { ...bom, components: [...bom.components] };
   swappedBom.components[1] = { ...bom.components[1], name: "other-private-fixture",
     version: "9.9.9", purl: "pkg:npm/%40team/other-private-fixture@9.9.9" };
@@ -133,6 +154,8 @@ await withHostedAuth("test", async ({ prisma }) => {
     if (mode === "large") return new Response("X".repeat(1024 * 1024 + 1), {
       headers: { "Content-Type": "application/json" } });
     if (mode === "malformed") return Response.json({ vulns: [{ id: "https://private.example.test" }] });
+    if (mode === "error") return Response.json({ error: "temporarily unavailable" });
+    if (mode === "unexpected") return Response.json({ results: [] });
     if (mode === "partial") return Response.json({ vulns: [], next_page_token: "more" });
     if (mode === "empty") return Response.json({});
     return Response.json({ vulns: [{ id: "GHSA-2345-cfgh-789x", summary: "private vendor details" },
@@ -177,6 +200,16 @@ await withHostedAuth("test", async ({ prisma }) => {
       actor: foreign, body: { index: 0, authorized: true } })).status, "partial");
     assert.equal(calls.length, 3, "cache must be isolated by workspace");
 
+    for (mode of ["error", "unexpected"]) {
+      const inventory = await upload("Unexpected OSV response", { ...bom, components: [{
+        type: "library", name: mode, version: "1.0.0", purl: "pkg:npm/" + mode + "@1.0.0",
+      }] }, foreign);
+      const result = await request(endpoint + "/" + inventory.id + "/advisories", { method: "POST",
+        actor: foreign, body: { index: 0, authorized: true } });
+      assert.equal(result.status, "unavailable");
+      assert.doesNotMatch(result.message, /no known advisories/);
+    }
+
     mode = "down";
     const downBom = { ...bom, components: [...bom.components, { type: "library", "bom-ref": "down",
       name: "down-fixture", version: "1.0.0", purl: "pkg:npm/down-fixture@1.0.0" }] };
@@ -216,6 +249,15 @@ await withHostedAuth("test", async ({ prisma }) => {
     const largeInventory = await upload("Large response inventory", largeBom);
     assert.equal((await request(endpoint + "/" + largeInventory.id + "/advisories", { method: "POST",
       body: { index: 4, authorized: true } })).status, "unavailable");
+    try {
+      process.env.AUTH_SECRET = "different-hosted-auth-test-secret-after-rotation";
+      const actor = { token: await createSessionToken(owner.userId, owner.workspaceId) };
+      mode = "available";
+      const rotated = await lookup(1, true, actor);
+      assert.equal(rotated.status, "available");
+      assert.deepEqual(rotated.advisories, found.advisories);
+      assert.equal(JSON.parse(calls.at(-1).init.body).package.purl, privatePurl);
+    } finally { process.env.AUTH_SECRET = authKey; }
     assert.equal((await prisma.labRecord.findUniqueOrThrow({ where: { id: created.id } })).data, stored.data,
       "advisory lookups must not mutate the saved SBOM snapshot");
   } finally { globalThis.fetch = originalFetch; }

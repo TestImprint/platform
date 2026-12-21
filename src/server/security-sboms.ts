@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { parseSecuritySbom, type SbomSummary } from "../lib/security-sbom";
 import { getAuthSecret } from "./config";
@@ -46,8 +46,11 @@ function object(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
-function inventoryDigest(workspaceId: string, data: SbomSummary): string {
-  return createHmac("sha256", getAuthSecret()).update(JSON.stringify(["security-sbom-coordinates-v1",
+// encryptSecret authenticates both the coordinates and this digest. Keep that
+// binding independent of session key rotation. Only legacy envelopes used a MAC.
+function inventoryDigest(workspaceId: string, data: SbomSummary, version: 1 | 2): string {
+  const digest = version === 1 ? createHmac("sha256", getAuthSecret()) : createHash("sha256");
+  return digest.update(JSON.stringify(["security-sbom-coordinates-v" + version,
     workspaceId, data.format, data.specVersion, data.total, data.npmEligible,
     data.ecosystems, data.components])).digest("hex");
 }
@@ -125,8 +128,8 @@ export async function importSecuritySbom(workspaceId: string, actorId: string, i
   } catch {
     throw new HTTPException(400, { message: "Expected a complete CycloneDX 1.6 or 1.7 JSON SBOM of at most 4 MiB and 2,000 components." });
   }
-  const encryptedCoordinates = encryptSecret(JSON.stringify({ workspaceId,
-    inventoryDigest: inventoryDigest(workspaceId, parsed.summary), coordinates: parsed.coordinates }));
+  const encryptedCoordinates = encryptSecret(JSON.stringify({ workspaceId, digestVersion: 2,
+    inventoryDigest: inventoryDigest(workspaceId, parsed.summary, 2), coordinates: parsed.coordinates }));
   const row = await createLabRecord({ workspaceId, createdById: actorId, kind: KIND,
     name: input.name, status: "reported", data: { ...parsed.summary,
       commitSha: input.commitSha?.toLowerCase() ?? null, encryptedCoordinates } });
@@ -190,7 +193,10 @@ async function queryOsv(workspaceId: string, purl: string): Promise<Omit<SbomAdv
     const mediaType = response.headers.get("content-type");
     if (mediaType && !/\bjson\b/i.test(mediaType)) throw new Error("Unexpected OSV media type.");
     const body = object(await boundedJson(response, controller.signal));
-    if (!body || (body.vulns !== undefined && (!Array.isArray(body.vulns) || body.vulns.length > 1_000)) ||
+    // OSV uses {} for no matches. Other envelopes (including HTTP 200 errors)
+    // cannot establish that the package has no known advisories.
+    if (!body || Object.keys(body).some(key => key !== "vulns" && key !== "next_page_token") ||
+        (body.vulns !== undefined && (!Array.isArray(body.vulns) || body.vulns.length > 1_000)) ||
         (body.next_page_token !== undefined && (typeof body.next_page_token !== "string" || body.next_page_token.length > 4_096))) {
       throw new Error("Unexpected OSV response.");
     }
@@ -242,8 +248,9 @@ async function componentFor(workspaceId: string, id: string, index: number) {
   if (component.advisoryAvailable !== true) return { coordinate: null, index };
   let encrypted: Record<string, unknown> | null = null;
   try { encrypted = object(JSON.parse(decryptSecret(data.encryptedCoordinates))); } catch { /* unavailable */ }
+  const version = encrypted?.digestVersion === undefined ? 1 : encrypted.digestVersion;
   if (!encrypted || encrypted.workspaceId !== workspaceId ||
-      encrypted.inventoryDigest !== inventoryDigest(workspaceId, data) ||
+      (version !== 1 && version !== 2) || encrypted.inventoryDigest !== inventoryDigest(workspaceId, data, version) ||
       !Array.isArray(encrypted.coordinates) ||
       encrypted.coordinates.length !== data.npmEligible) {
     throw new HTTPException(503, { message: "SBOM advisory lookup is unavailable." });

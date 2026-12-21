@@ -19,8 +19,11 @@ for (const name of ["cli", "sdk", "testimprint-playwright"]) {
   assert.equal(lock.packages[folder].version, version, folder);
 }
 
-const good = { status: "passed", terminal: true, reasons: [], attempts: 1 };
-const run = { id: "run1", status: "passed", qualityVerdict: good };
+const good = { status: "passed", terminal: true, reasons: [], rootRunId: "run1", effectiveRunId: "run1",
+  attempt: 1, attempts: 1, quarantined: false };
+const run = { id: "run1", status: "passed", attempt: 1, retryOfId: null, qualityVerdict: good };
+const retried = { ...good, attempt: 2, attempts: 2, effectiveRunId: "run2" };
+const contradictory = { ...run, qualityVerdict: { ...good, reasons: ["security_policy_failed"] } };
 const suite = { suiteId: "smoke", runs: [{ id: "run1", flowId: "flow1" }] };
 const receipt = { reportId: "build1", imported: 1, runs: [{ id: "run1" }] };
 let response;
@@ -39,29 +42,56 @@ for (const invalid of [
   { ...run, qualityVerdict: { ...good, terminal: "yes" } },
   { ...run, qualityVerdict: { ...good, status: "pending" } },
   { ...run, qualityVerdict: { ...good, attempts: 0 } },
+  { ...run, qualityVerdict: { ...good, rootRunId: "other", effectiveRunId: "other" } },
+  { ...run, qualityVerdict: { ...good, effectiveRunId: "other" } },
+  { ...run, qualityVerdict: { ...good, rootRunId: undefined } },
+  { ...run, qualityVerdict: { ...good, effectiveRunId: "" } },
+  { ...run, qualityVerdict: { ...retried, rootRunId: "other" } },
+  { ...run, qualityVerdict: { ...retried, effectiveRunId: "run1" } },
+  { ...run, qualityVerdict: { ...retried, attempt: 1 } },
+  { ...run, attempt: 2, retryOfId: "wrong", qualityVerdict: { ...retried, rootRunId: "original",
+    attempt: 3, attempts: 3 } },
+  { ...run, status: "failed" },
+  { ...run, status: "running" },
+  contradictory,
 ]) {
   response = invalid;
   await assert.rejects(client.runs.waitFor("run1"), /Invalid quality verdict/);
 }
-response = run;
-assert.deepEqual(await client.runs.waitFor("run1"), run);
+for (const valid of [
+  run,
+  { ...run, qualityVerdict: { ...good, status: "failed", reasons: ["security_policy_failed"] } },
+  { ...run, status: "failed", qualityVerdict: retried },
+  { ...run, id: "run2", retryOfId: "run1", attempt: 2, qualityVerdict: retried },
+  { id: "run2", status: "passed", attempt: 2, qualityVerdict: retried },
+  { ...run, id: "run2", retryOfId: "run1", attempt: 2, status: "failed",
+    qualityVerdict: { ...retried, effectiveRunId: "run3", attempt: 3, attempts: 3 } },
+]) {
+  response = valid;
+  assert.deepEqual(await client.runs.waitFor(valid.id), valid);
+}
 const late = new TestImprintClient({ fetch: async () => {
   await new Promise(resolve => setTimeout(resolve, 20));
   return Response.json(run);
 } });
 await assert.rejects(late.runs.waitFor("run1", { timeoutMs: 5 }), /Timed out/);
 const report = { reportId: "build1", results: [{ title: "first" }] };
-for (const invalid of [{ ...receipt, reportId: "other" }, { ...receipt, imported: 2 }, { ...receipt, runs: [] }]) {
+for (const invalid of [{ ...receipt, reportId: undefined }, { ...receipt, reportId: "other" },
+  { ...receipt, imported: 2 }, { ...receipt, runs: [] }]) {
   response = invalid;
   await assert.rejects(client.imports.send(report), /did not confirm/);
 }
 response = receipt;
 assert.deepEqual(await client.imports.send(report), receipt);
+response = { imported: 1, runs: receipt.runs };
+await assert.rejects(client.imports.junit("<testsuite/>", { reportId: "build1" }), /did not confirm/);
+assert.deepEqual(await client.imports.send({ results: report.results }), response);
 
 let launch = suite;
+let currentRun = run;
 const server = createServer((request, result) => {
   request.resume();
-  const body = request.url === "/api/suites/smoke/run" ? launch : request.url === "/api/runs/run1" ? run : null;
+  const body = request.url === "/api/suites/smoke/run" ? launch : request.url === "/api/runs/run1" ? currentRun : null;
   result.writeHead(body ? 200 : 404, { "Content-Type": "application/json" });
   result.end(JSON.stringify(body));
 });
@@ -74,6 +104,10 @@ try {
   });
   assert.equal((await cli(["--version"])).stdout.trim(), version);
   const args = ["suites", "run", "smoke", "--url", "https://example.test", "--wait"];
+  await cli(args);
+  currentRun = contradictory;
+  await assert.rejects(cli(args), /Invalid quality verdict/);
+  currentRun = { ...run, status: "failed", qualityVerdict: retried };
   await cli(args);
   launch = { ...suite, runs: [] };
   await assert.rejects(cli(args), /Suite dispatch/);

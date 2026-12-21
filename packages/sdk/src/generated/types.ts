@@ -2278,7 +2278,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Pause, resume or change a recurring network scan */
+        /**
+         * Pause, resume or change a recurring network scan
+         * @description Only the creator can renew approval or change the target or cadence. Other authorized managers can pause.
+         */
         patch: operations["updateSecurityScanSchedule"];
         trace?: never;
     };
@@ -6875,6 +6878,8 @@ export interface components {
         SecurityScanTarget: {
             id: string;
             name: string;
+            /** @description Opaque target revision for confirming the selected destination. */
+            configHash: string;
             host: string;
             ports: number[];
         };
@@ -6925,6 +6930,8 @@ export interface components {
         SecurityScanSchedule: {
             id: string;
             name: string;
+            /** @description True for the original creator. Execution and management permissions are also required. */
+            canResume: boolean;
             /** @enum {string} */
             status: "active" | "paused";
             version: number;
@@ -6944,6 +6951,8 @@ export interface components {
         SecurityScanScheduleCreate: {
             targetId: string;
             intervalHours: number;
+            /** @description Opaque target revision from capabilities. A stale value requires fresh confirmation. */
+            targetConfigHash?: string;
             /** @constant */
             authorized: true;
             name?: string;
@@ -6954,6 +6963,8 @@ export interface components {
             status?: "active" | "paused";
             intervalHours?: number;
             targetId?: string;
+            /** @description Opaque target revision from capabilities. A stale value requires fresh confirmation. */
+            targetConfigHash?: string;
             /** @constant */
             authorized?: true;
             name?: string;
@@ -7063,6 +7074,10 @@ export interface components {
             total: number;
             /** @description Number of distinct hosts in a Nessus report or approved endpoints in a native network scan. */
             hostCount?: number;
+            /** @description Version of the SARIF interpretation used for release eligibility. */
+            sarifParserVersion?: number;
+            /** @description Version of the observed response comparison scope. */
+            runScopeVersion?: number;
             /** @description False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. */
             coverageComplete?: boolean;
             assessment?: {
@@ -7106,6 +7121,8 @@ export interface components {
             status: "passed" | "failed" | "unavailable";
             documents: number;
             apiResponses: number;
+            /** @description Digest of responses observed by the runner. Older runs may omit this value. */
+            observedScope?: string;
             checks: {
                 id: components["schemas"]["SecurityCheck"];
                 passed: number;
@@ -15029,6 +15046,8 @@ export interface operations {
             content: {
                 "application/json": {
                     targetId: string;
+                    /** @description Opaque target revision from capabilities. A stale value requires fresh confirmation. */
+                    targetConfigHash?: string;
                     /** @constant */
                     authorized: true;
                 };
@@ -15050,6 +15069,13 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Target changed since confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getSecurityScan: {
@@ -15118,7 +15144,10 @@ export interface operations {
     };
     listSecurityScanSchedules: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use nextCursor from the previous page. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15132,10 +15161,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Omitted on the last page. */
+                        nextCursor?: string;
                         records: components["schemas"]["SecurityScanSchedule"][];
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
         };
     };
     createSecurityScanSchedule: {
@@ -15163,6 +15196,13 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Target changed since confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     updateSecurityScanSchedule: {
@@ -15192,7 +15232,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description Schedule version conflict */
+            /** @description Schedule version or target configuration changed */
             409: {
                 headers: {
                     [name: string]: unknown;

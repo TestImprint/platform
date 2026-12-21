@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import type { QualityPolicy } from "@/lib/api";
 import { fetchJson } from "@/lib/fetch-json";
-import { compareReports, sameSeries, type ReportList, type ImportedReport, type RunEvidence } from "@/lib/security-center";
+import { compareReports, complete, sameSeries, type ReportList, type ImportedReport, type RunEvidence } from "@/lib/security-center";
 import { reportFormatNames } from "@/lib/security-formats";
 import { ReportImport, ThresholdEditor } from "../quality-lab/VulnerabilityReports";
 import { SecurityPolicy, SecurityHistory } from "../SecurityPolicy";
@@ -89,7 +89,8 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
   });
   const history = reports.data?.reports ?? [];
   const current = reportId ? history.find(r => r.id === reportId) : history[0];
-  const series = current ? history.filter(r => sameSeries(current, r)) : [];
+  const series = current && complete(current) ? history.filter(r =>
+    sameSeries(current, r) && r.coverageKey === current.coverageKey && complete(r)) : [];
   const older = current ? series.slice(series.indexOf(current) + 1) : [];
   const base = older.find(r => r.id === baselineId) ?? older[0];
   const comparison = current && compareReports(current, base);
@@ -171,7 +172,7 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
         </label>
       </div>
       <Findings key={current.id + ":" + base?.id} workspaceId={workspaceId} report={current}
-        history={series.filter(r => r.coverageKey === current.coverageKey && current.coverageKey)}
+        history={series}
         comparison={comparison} linkedIndex={linkedIndex} select={id => void select(id)} />
     </> : <section className="sc-panel sc-empty">
       <div><span className="sc-kicker">Workspace reports</span><h2>Bring in your first report</h2>

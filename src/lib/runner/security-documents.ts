@@ -36,7 +36,7 @@ export function observeSecurityDocuments(context: BrowserContext, security: Secu
     // headers() can omit security headers. allHeaders() reads the intercepted
     // response without replaying the request.
     const read = response.allHeaders().then(headers => {
-      if (!stopped) security.observe("document", response.url(), headers);
+      if (!stopped) security.observe("document", response.url(), headers, request.method());
     }).catch(() => {
       if (!stopped) security.unavailable("document");
     }).finally(() => pending.delete(read));

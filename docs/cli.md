@@ -100,7 +100,7 @@ testimprint runs watch <id>         Wait for the quality verdict; non-zero on fa
 
 `flows run --wait`, `suites run --wait`, and `runs watch` wait for the server's canonical `qualityVerdict`, including automatic retries, quality finalization, and required visual approval. They exit successfully only when that verdict is `passed`. Required scan errors or missing performance evidence fail the gate, and quarantine does not turn a failure into a passing result.
 
-In the 1.0 release candidate, a suite dispatch must return at least one distinct run ID and the requested suite ID. The timeout applies to the entire wait across all runs. Supply a positive whole number of seconds. A malformed verdict, a response for another run, or a result received after the deadline fails the wait.
+In the 1.0 release candidate, a suite dispatch must return at least one distinct run ID and the requested suite ID. The timeout applies to the entire wait across all runs. Supply a positive whole number of seconds. A malformed verdict, a response for another run, or a result received after the deadline fails the wait. A passing verdict must have no failure reasons. The client checks the logical run and effective attempt IDs and still accepts valid retries. If a report ID is supplied for an import, the receipt must echo it.
 
 The CLI prints the quality status, attempt count, and pending or failed check reasons. `runs status --json` exposes the full verdict, including `rootRunId` and `effectiveRunId`; execution `status` still describes the requested attempt. Required visual reviews can keep a wait pending until approved in the Quality Center. A wait timeout returns a non-zero exit status without cancelling the run or approving a review.
 

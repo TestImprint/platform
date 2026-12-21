@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import VulnerabilityReports from "./VulnerabilityReports";
 import { cloneElement, useId, useState, type ReactElement, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/lib/auth";
+import { useAuth, type ActiveWorkspace } from "@/lib/auth";
 
 type RecordRow = { id: string; name: string; kind: string; status: string; version: number; createdAt: string; data: { jobKind?: string; inputHash?: string; result?: { gate?: { passed: boolean; reasons: string[] }; [key: string]: unknown }; [key: string]: unknown } };
 type Overview = { records: RecordRow[]; capabilities: { zap: { configured: boolean }; zapActive: { configured: boolean; engine: string }; mutation: { configured: boolean; projects: string[] } } };
@@ -13,13 +13,48 @@ const inputClass = "work-field min-w-0 w-full rounded-lg border border-white/10 
 const primary = "work-control work-primary rounded-lg bg-cyan-300 px-4 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-40";
 const panel = "work-panel min-w-0 rounded-xl border border-white/10 bg-[#0b0f17] p-5";
 function Field({ label, children, hint }: { label: string; children: ReactElement<{ id?: string; "aria-label"?: string }>; hint?: string }) { const id = useId(); return <div className="min-w-0 space-y-2"><label htmlFor={id} className="block text-xs font-medium text-slate-300">{label}</label>{cloneElement(children, { id, "aria-label": label })}{hint && <p className="min-w-0 max-w-full break-words text-[11px] leading-5 text-slate-500" style={{ overflowWrap: "anywhere" }}>{hint}</p>}</div>; }
-async function request<T = unknown>(path: string, body?: unknown): Promise<T> { const response = await fetch(`/api/quality-lab${path === "/" ? "" : path}`, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const value = await response.json(); if (!response.ok) throw new Error(value.error || `Request failed (${response.status})`); return value; }
+async function request<T>(workspaceId: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch("/api/quality-lab" + (path === "/" ? "" : path), {
+    headers: { "X-Workspace": workspaceId, ...(body !== undefined && { "Content-Type": "application/json" }) },
+    ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
+  });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error || `Request failed (${response.status})`);
+  return value;
+}
 const parse = (value: string) => JSON.parse(value);
 export default function QualityLab() {
-  const [tab, setTab] = useState<Tab>(() => typeof window !== "undefined" && window.location.hash === "#security-scans" ? "security" : "fuzz"), [error, setError] = useState(""), [notice, setNotice] = useState(""); const { user } = useAuth(); const operate = can(user?.activeWorkspace, "runs:execute"), admin = operate && can(user?.activeWorkspace, "quality:manage"), writable = can(user?.activeWorkspace, "flows:write"), hosted = !!user?.hosted; const client = useQueryClient();
-  const overview = useQuery({ queryKey: ["quality-lab"], queryFn: () => request<Overview>("/"), refetchInterval: 2000 });
-  const contracts = useQuery({ queryKey: ["quality-lab-contracts"], queryFn: async () => { const response = await fetch("/api/testing-services"); if (!response.ok) throw new Error("Contracts could not be loaded."); return response.json() as Promise<{ contracts?: Array<{ id: string; name: string; data: { versionLabel?: string } }> }>; } });
-  const mutation = useMutation({ mutationFn: ({ path, body }: { path: string; body: unknown }) => request<RecordRow>(path, body), onSuccess: async record => { setNotice(`${record.name}: ${record.status}`); setError(""); await client.invalidateQueries({ queryKey: ["quality-lab"] }); }, onError: error => setError(error.message) });
+  const { user } = useAuth();
+  const workspace = user?.activeWorkspace;
+  if (!workspace) return null;
+  return <WorkspaceQualityLab key={workspace.id} workspace={workspace} hosted={!!user.hosted} />;
+}
+
+function WorkspaceQualityLab({ workspace, hosted }: { workspace: ActiveWorkspace; hosted: boolean }) {
+  const [tab, setTab] = useState<Tab>(() => typeof window !== "undefined" && window.location.hash === "#security-scans" ? "security" : "fuzz");
+  const [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const operate = can(workspace, "runs:execute"), admin = operate && can(workspace, "quality:manage"), writable = can(workspace, "flows:write");
+  const client = useQueryClient();
+  const overview = useQuery({
+    queryKey: ["quality-lab", workspace.id], queryFn: () => request<Overview>(workspace.id, "/"), refetchInterval: 2000,
+  });
+  const contracts = useQuery({
+    queryKey: ["quality-lab-contracts", workspace.id],
+    queryFn: async () => {
+      const response = await fetch("/api/testing-services", { headers: { "X-Workspace": workspace.id } });
+      if (!response.ok) throw new Error("Contracts could not be loaded.");
+      return response.json() as Promise<{ contracts?: Array<{ id: string; name: string; data: { versionLabel?: string } }> }>;
+    },
+  });
+  const mutation = useMutation({
+    mutationFn: ({ path, body }: { path: string; body: unknown }) => request<RecordRow>(workspace.id, path, body),
+    onSuccess: async record => {
+      setNotice(`${record.name}: ${record.status}`);
+      setError("");
+      await client.invalidateQueries({ queryKey: ["quality-lab", workspace.id] });
+    },
+    onError: error => setError(error.message),
+  });
   const submit = (make: () => { path: string; body: unknown }) => (event: FormEvent) => { event.preventDefault(); try { mutation.mutate(make()); } catch (error) { setError(error instanceof Error ? error.message : "Check the form values."); } };
   const job = (kind: string, name: string, input: unknown) => ({ path: "/jobs", body: { kind, name, input } });
   const [fuzz, setFuzz] = useState({ name: "API boundary properties", contractId: "", path: "/orders", method: "POST", targetUrl: "", headers: "{}", variables: "{}", cases: "30", seed: "42", allowWrites: false });
@@ -35,9 +70,9 @@ export default function QualityLab() {
   return <section className="min-w-0 space-y-6"><header className="flex flex-wrap items-end justify-between gap-4"><div><p className="font-mono text-[10px] uppercase tracking-[.24em] text-cyan-300">Advanced quality</p><h2 className="mt-2 font-display text-3xl font-semibold text-white">Test the assumptions.</h2><p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400">Generated counterexamples, source measurements and real engine evidence. Every execution keeps a frozen input hash and an explicit gate.</p></div><span className="rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10px] text-slate-400">{overview.data?.records.length || 0} recent records</span></header>
     <div role="tablist" aria-label="Advanced quality tools" className="flex max-w-full gap-2 overflow-x-auto pb-2">{tabs.map(item => <button key={item.id} role="tab" aria-selected={tab === item.id} onClick={() => { setTab(item.id); setError(""); setNotice(""); }} className={`shrink-0 rounded-lg border px-4 py-3 text-left ${tab === item.id ? "border-cyan-300/40 bg-cyan-300/10 text-cyan-200" : "border-white/10 text-slate-400 hover:bg-white/5"}`}><span className="block text-xs font-semibold">{item.name}</span><span className="mt-1 block text-[10px] opacity-70">{item.description}</span></button>)}</div>
     {(error || overview.error) && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-4 text-sm text-rose-200">{error || overview.error?.message}</p>}{notice && <p role="status" className="text-sm text-cyan-200">{notice}</p>}
-    {tab === "security" && user?.activeWorkspace && (
-      <VulnerabilityReports key={user.activeWorkspace.id} workspaceId={user.activeWorkspace.id}
-        canImport={operate} canManage={can(user.activeWorkspace, "quality:manage")} />
+    {tab === "security" && (
+      <VulnerabilityReports workspaceId={workspace.id}
+        canImport={operate} canManage={can(workspace, "quality:manage")} />
     )}
     {tab === "security" && (
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-cyan-300/20 bg-cyan-300/[.035] p-5">
@@ -66,7 +101,7 @@ export default function QualityLab() {
           <p className="text-xs leading-5 text-slate-400">The ZAP baseline script spiders and passively reviews responses. Administrators using an older custom ZAP command must migrate it to zap-baseline.py before running this job.</p>
           <p className="rounded-lg border border-white/10 p-3 text-xs text-slate-400">Baseline engine: {overview.data?.capabilities.zap.configured ? "configured; availability checked when executed" : "unavailable — administrator setup required"}</p>
           <Field label="Security scan name"><input className={inputClass} value={security.name} onChange={e => setSecurity({ ...security, name: e.target.value })} /></Field>
-          <Field label="Security target URL"><input type="url" required className={inputClass} value={security.targetUrl} onChange={e => setSecurity({ ...security, targetUrl: e.target.value })} /></Field>
+          <Field label="Security target URL"><input type="url" required className={inputClass} value={security.targetUrl} onChange={e => setSecurity({ ...security, targetUrl: e.target.value, authorized: false })} /></Field>
           <Field label="Maximum accepted security risk"><select className={inputClass} value={security.risk} onChange={e => setSecurity({ ...security, risk: e.target.value })}><option value="0">Informational only</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></Field>
           <label className="flex gap-3 text-xs text-slate-400"><input type="checkbox" checked={security.authorized} onChange={e => setSecurity({ ...security, authorized: e.target.checked })} />I authorize scanning this administrator-allowlisted target.</label>
           <button className={primary} disabled={!admin || !security.authorized || !overview.data?.capabilities.zap.configured || mutation.isPending}>Run ZAP baseline</button>

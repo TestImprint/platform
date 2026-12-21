@@ -33,7 +33,11 @@ export function summarizeAssessment(
       throw new Error("Assessment checks do not match the selected profile.");
     }
   }
-  const coverageKey = identify("coverage-v1", format, profile, scopeKey, ...report.checks.map(row => row.id).sort());
+  const checkIds = report.checks.map(row => row.id).sort();
+  const coverageKey = format === "har"
+    ? identify("coverage-v1", format, profile, scopeKey, ...checkIds)
+    : report.observedScope && identify("run-coverage-v1", scopeKey, report.observedScope,
+      String(report.documents), String(report.apiResponses), ...checkIds);
   const counts: SecurityReportSummary["counts"] = { critical: 0, high: 0, moderate: 0, low: 0, info: 0 };
   const findings = applicable.filter(row => row.failed > 0).map(row => {
     const id = row.id as SecurityCheck;
@@ -41,13 +45,14 @@ export function summarizeAssessment(
     counts[severity]++;
     return {
       id: assessmentRuleId(id), severity, failedResponses: row.failed,
-      fingerprint: identify(format, coverageKey, id),
+      ...(coverageKey && { fingerprint: identify(format, coverageKey, id) }),
     };
   });
   const order = ["critical", "high", "moderate", "low", "info"];
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
   return {
     format, total: findings.length, counts, findings, truncated: false, coverageKey,
+    ...(format === "run-checks" && coverageKey ? { runScopeVersion: 1 as const } : {}),
     assessment: {
       profile, documents: report.documents, apiResponses: report.apiResponses,
       checkedRules: applicable.length, passedRules: applicable.length - findings.length,

@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/fetch-json";
 
-type Target = { id: string; name: string; host: string; ports: number[] };
+type Target = { id: string; name: string; host: string; ports: number[]; configHash?: string };
 type Capabilities = { enabled: boolean; targets: Target[] };
 type Scan = {
   id: string;
@@ -22,6 +22,7 @@ type Schedule = {
   id: string;
   name: string;
   status: "active" | "paused";
+  canResume: boolean;
   version: number;
   targetId: string;
   intervalHours: number;
@@ -91,42 +92,68 @@ function ScanDetails({ workspaceId, id }: { workspaceId: string; id: string }) {
   </div>;
 }
 
+// A capabilities refresh can replace a target without a select change event.
+function targetKey(workspaceId: string, target: Target) {
+  return JSON.stringify([workspaceId, target.id, target.host, target.ports, target.configHash]);
+}
+
+function useTargetConsent(workspaceId: string, targets: Target[]) {
+  const [targetId, setTargetId] = useState("");
+  const [approval, setApproval] = useState<string>();
+  const target = targets.find(item => item.id === targetId) ?? targets[0];
+  const key = target && targetKey(workspaceId, target);
+  return {
+    target, authorized: !!key && approval === key,
+    setAuthorized(checked: boolean) { setApproval(checked ? key : undefined); },
+    selectTarget(id: string) { setTargetId(id); setApproval(undefined); },
+  };
+}
+
 function ScanSchedules({ workspaceId, canLaunch, enabled, targets }: {
   workspaceId: string; canLaunch: boolean; enabled: boolean; targets: Target[];
 }) {
   const client = useQueryClient();
-  const [targetId, setTargetId] = useState("");
+  const { target, authorized, setAuthorized, selectTarget } = useTargetConsent(workspaceId, targets);
   const [name, setName] = useState("");
   const [intervalHours, setIntervalHours] = useState(168);
-  const [authorized, setAuthorized] = useState(false);
-  const [resumeId, setResumeId] = useState<string>();
-  const target = targets.find(item => item.id === targetId) ?? targets[0];
+  const [resumeApproval, setResumeApproval] = useState<string>();
+  const [pages, setPages] = useState<string[]>([]);
+  const cursor = pages.at(-1);
   const schedules = useQuery({
-    queryKey: ["quality", "security-schedules", workspaceId],
-    queryFn: ({ signal }) => fetchJson<{ records: Schedule[] }>("/api/quality/security-schedules", {
-      signal, cache: "no-store", headers: { "X-Workspace": workspaceId },
-    }),
+    queryKey: ["quality", "security-schedules", workspaceId, cursor],
+    queryFn: ({ signal }) => fetchJson<{ records: Schedule[]; nextCursor?: string }>(
+      "/api/quality/security-schedules" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+      { signal, cache: "no-store", headers: { "X-Workspace": workspaceId } },
+    ),
     refetchInterval: 30_000, retry: false,
   });
+  const nextCursor = schedules.data?.nextCursor;
+  function showPage(next: string[]) {
+    setResumeApproval(undefined);
+    setPages(next);
+  }
   const create = useMutation({
-    mutationFn: () => fetchJson("/api/quality/security-schedules", {
+    mutationFn: (selected: Target) => fetchJson("/api/quality/security-schedules", {
       method: "POST", headers: { "Content-Type": "application/json", "X-Workspace": workspaceId },
-      body: JSON.stringify({ targetId: target!.id, intervalHours, authorized: true, ...(name.trim() && { name: name.trim() }) }),
+      body: JSON.stringify({ targetId: selected.id, targetConfigHash: selected.configHash, intervalHours,
+        authorized: true, ...(name.trim() && { name: name.trim() }) }),
     }),
     onSuccess: async () => {
       setName("");
       setAuthorized(false);
+      showPage([]);
       await client.invalidateQueries({ queryKey: ["quality", "security-schedules", workspaceId] });
     },
   });
   const update = useMutation({
-    mutationFn: ({ schedule, status }: { schedule: Schedule; status: Schedule["status"] }) => fetchJson(
+    mutationFn: ({ schedule, resume }: { schedule: Schedule; resume?: Target }) => fetchJson(
       "/api/quality/security-schedules/" + encodeURIComponent(schedule.id), {
         method: "PATCH", headers: { "Content-Type": "application/json", "X-Workspace": workspaceId },
-        body: JSON.stringify({ version: schedule.version, status, ...(status === "active" && { authorized: true }) }),
+        body: JSON.stringify({ version: schedule.version, status: resume ? "active" : "paused",
+          ...(resume && { authorized: true, targetConfigHash: resume.configHash }) }),
       }),
     onSuccess: async () => {
-      setResumeId(undefined);
+      setResumeApproval(undefined);
       await client.invalidateQueries({ queryKey: ["quality", "security-schedules", workspaceId] });
     },
   });
@@ -135,44 +162,59 @@ function ScanSchedules({ workspaceId, canLaunch, enabled, targets }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canCreate || !authorized || !Number.isInteger(intervalHours) || intervalHours < 24 || intervalHours > 720 || create.isPending) return;
-    create.mutate();
+    create.mutate(target);
   }
 
   return <section className="sc-panel sc-schedules" aria-label="Scheduled scans">
     <header className="sc-between sc-pad"><div><h3>Scheduled scans</h3><p>Repeat scans against approved targets every 24 to 720 hours.</p></div>
-      {schedules.data && <span className="sc-kicker">{schedules.data.records.length} schedules</span>}</header>
+      {schedules.data && <span className="sc-kicker">{cursor || nextCursor ? "Page " + (pages.length + 1)
+        : schedules.data.records.length + " schedules"}</span>}</header>
     <div className="sc-schedule-body">
       <div className="sc-schedule-list">
         {schedules.isPending && <p role="status" className="sc-pad">Loading schedules…</p>}
         {schedules.error && <p role="alert" className="sc-pad">Could not load schedules. <button className="sc-link" onClick={() => void schedules.refetch()}>Retry</button></p>}
         {schedules.data && !schedules.data.records.length && <p className="sc-pad sc-scan-note">No network scans are scheduled.</p>}
-        {schedules.data && !!schedules.data.records.length && <ul>{schedules.data.records.map(schedule => <li key={schedule.id}>
-          <div className="sc-between"><strong>{schedule.name}</strong><span className={`sc-scan-status ${schedule.status}`}>{schedule.status}</span></div>
-          <p>{targets.find(item => item.id === schedule.targetId)?.name ?? schedule.targetId} · Every {schedule.intervalHours} hours</p>
-          <div className="sc-schedule-metadata">
-            <span>Next run: {schedule.status === "active" ? dateTime(schedule.nextRunAt) : "Paused"}</span>
-            <span>Last attempt: {schedule.lastAttemptAt ? dateTime(schedule.lastAttemptAt) : "None"}</span>
-            {schedule.lastJobId && <span>Last scan: <code>{schedule.lastJobId}</code></span>}
-          </div>
-          {schedule.pauseReason && <p className="sc-scan-error">{schedule.pauseReason}</p>}
-          {canLaunch && <div className="sc-schedule-controls">
-            {schedule.status === "paused" && <label className="sc-scan-authorize"><input type="checkbox"
-              checked={resumeId === schedule.id} disabled={update.isPending}
-              onChange={event => { setResumeId(event.target.checked ? schedule.id : undefined); update.reset(); }} />
-              <span>I am authorized to resume scans of this target.</span></label>}
-            <button className="sc-button" disabled={update.isPending || (schedule.status === "paused" && resumeId !== schedule.id)}
-              onClick={() => update.mutate({ schedule, status: schedule.status === "active" ? "paused" : "active" })}>
-              {update.isPending && update.variables?.schedule.id === schedule.id ? "Saving…" : schedule.status === "active" ? "Pause schedule" : "Resume schedule"}
-            </button>
-          </div>}
-          {update.error && update.variables?.schedule.id === schedule.id && <p role="alert" className="sc-scan-error">{update.error.message}</p>}
-        </li>)}</ul>}
+        {schedules.data && !!schedules.data.records.length && <ul>{schedules.data.records.map(schedule => {
+          const destination = targets.find(item => item.id === schedule.targetId);
+          const resumeKey = enabled && destination && schedule.canResume
+            ? JSON.stringify([schedule.id, schedule.version, targetKey(workspaceId, destination)]) : undefined;
+          const canResume = !!resumeKey && resumeKey === resumeApproval;
+          return <li key={schedule.id}>
+            <div className="sc-between"><strong>{schedule.name}</strong><span className={`sc-scan-status ${schedule.status}`}>{schedule.status}</span></div>
+            <p>{destination?.name ?? schedule.targetId} · Every {schedule.intervalHours} hours</p>
+            <div className="sc-schedule-metadata">
+              <span>Next run: {schedule.status === "active" ? dateTime(schedule.nextRunAt) : "Paused"}</span>
+              <span>Last attempt: {schedule.lastAttemptAt ? dateTime(schedule.lastAttemptAt) : "None"}</span>
+              {schedule.lastJobId && <span>Last scan: <code>{schedule.lastJobId}</code></span>}
+            </div>
+            {schedule.pauseReason && <p className="sc-scan-error">{schedule.pauseReason}</p>}
+            {canLaunch && schedule.status === "paused" && !schedule.canResume &&
+              <p>Only the schedule creator can resume scans.</p>}
+            {canLaunch && (schedule.status === "active" || schedule.canResume) && <div className="sc-schedule-controls">
+              {schedule.status === "paused" && <label className="sc-scan-authorize"><input type="checkbox"
+                checked={canResume} disabled={!resumeKey || update.isPending}
+                onChange={event => { setResumeApproval(event.target.checked ? resumeKey : undefined); update.reset(); }} />
+                <span>I am authorized to resume scans of this target.</span></label>}
+              <button className="sc-button" disabled={update.isPending || (schedule.status === "paused" && !canResume)}
+                onClick={() => update.mutate({ schedule, resume: schedule.status === "paused" ? destination : undefined })}>
+                {update.isPending && update.variables?.schedule.id === schedule.id ? "Saving…" : schedule.status === "active" ? "Pause schedule" : "Resume schedule"}
+              </button>
+            </div>}
+            {update.error && update.variables?.schedule.id === schedule.id && <p role="alert" className="sc-scan-error">{update.error.message}</p>}
+          </li>;
+        })}</ul>}
+        {(cursor || nextCursor) && <div className="sc-actions sc-pad">
+          <button className="sc-button" disabled={!cursor || update.isPending}
+            onClick={() => showPage(pages.slice(0, -1))}>Previous schedules</button>
+          <button className="sc-button" disabled={!nextCursor || update.isPending}
+            onClick={() => { if (nextCursor) showPage([...pages, nextCursor]); }}>Next schedules</button>
+        </div>}
       </div>
       <form className="sc-schedule-create sc-pad" aria-label="Create scan schedule" onSubmit={submit}>
         <h4>Create schedule</h4>
         <label>Target
           <select className="sc-field" aria-label="Target" value={target?.id ?? ""} disabled={!canCreate || create.isPending}
-            onChange={event => { setTargetId(event.target.value); create.reset(); }}>
+            onChange={event => { selectTarget(event.target.value); create.reset(); }}>
             {!target && <option value="">No approved targets</option>}
             {targets.map(item => <option key={item.id} value={item.id}>{item.name} · {item.host}</option>)}
           </select>
@@ -201,8 +243,6 @@ function ScanSchedules({ workspaceId, canLaunch, enabled, targets }: {
 
 export default function SecurityScans({ workspaceId, canLaunch }: { workspaceId: string; canLaunch: boolean }) {
   const client = useQueryClient();
-  const [targetId, setTargetId] = useState("");
-  const [authorized, setAuthorized] = useState(false);
   const [expandedId, setExpandedId] = useState<string>();
   const headers = { "X-Workspace": workspaceId };
   const capabilities = useQuery({
@@ -222,11 +262,11 @@ export default function SecurityScans({ workspaceId, canLaunch }: { workspaceId:
     retry: false,
   });
   const targets = capabilities.data?.targets ?? [];
-  const target = targets.find(item => item.id === targetId) ?? targets[0];
+  const { target, authorized, setAuthorized, selectTarget } = useTargetConsent(workspaceId, targets);
   const launch = useMutation({
-    mutationFn: (id: string) => fetchJson<{ scan: Scan }>("/api/quality/security-scans", {
+    mutationFn: (selected: Target) => fetchJson<{ scan: Scan }>("/api/quality/security-scans", {
       method: "POST", headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ targetId: id, authorized: true }),
+      body: JSON.stringify({ targetId: selected.id, targetConfigHash: selected.configHash, authorized: true }),
     }),
     onSuccess: async () => {
       setAuthorized(false);
@@ -250,7 +290,7 @@ export default function SecurityScans({ workspaceId, canLaunch }: { workspaceId:
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canLaunch || !capabilities.data?.enabled || !target || !authorized || launch.isPending) return;
-    launch.mutate(target.id);
+    launch.mutate(target);
   }
 
   return <div className="sc-scans">
@@ -283,7 +323,7 @@ export default function SecurityScans({ workspaceId, canLaunch }: { workspaceId:
         {capabilities.data && !capabilities.data.enabled && <p className="sc-scan-note" role="status">Network scanning is unavailable on this deployment.</p>}
         <label>Target
           <select className="sc-field" aria-label="Target" value={target?.id ?? ""} disabled={!canLaunch || !capabilities.data?.enabled || !targets.length || launch.isPending}
-            onChange={event => { setTargetId(event.target.value); launch.reset(); }}>
+            onChange={event => { selectTarget(event.target.value); launch.reset(); }}>
             {!target && <option value="">No approved targets</option>}
             {targets.map(item => <option key={item.id} value={item.id}>{item.name} · {item.host}</option>)}
           </select>

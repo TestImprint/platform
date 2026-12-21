@@ -1,7 +1,7 @@
 // Summaries contain no report text, locations, URLs, tool output, versions,
 // dependency trees or raw result objects.
 import { createHash } from "node:crypto";
-import type { SecurityReportFormat } from "./security-formats";
+import { SARIF_PARSER_VERSION, type SecurityReportFormat } from "./security-formats";
 import { readNessusReport } from "./nessus-report";
 export type { SecurityReportFormat } from "./security-formats";
 const severities = ["critical", "high", "moderate", "low", "info"] as const;
@@ -13,6 +13,8 @@ type Finding = {
 type Fingerprint = (...parts: string[]) => string;
 export type SecurityReportSummary = {
   format: SecurityReportFormat;
+  sarifParserVersion?: typeof SARIF_PARSER_VERSION;
+  runScopeVersion?: 1;
   total: number;
   counts: Record<Severity, number>;
   findings: Finding[];
@@ -98,9 +100,20 @@ function npmFindings(report: Row, identify?: Fingerprint): Finding[] {
   return findings;
 }
 
-function checkInvocations(value: unknown) {
-  if (value === undefined) return;
-  for (const raw of array(value, 1000)) {
+function ruleConfiguration(value: unknown) {
+  const { level, enabled } = object(value);
+  if (level !== undefined && level !== "error" && level !== "warning" && level !== "note" && level !== "none") {
+    invalid("Invalid SARIF rule configuration.");
+  }
+  if (enabled !== undefined && typeof enabled !== "boolean") invalid("Invalid SARIF rule enablement.");
+  return { level, enabled };
+}
+
+type RuleOverrides = Map<string, ReturnType<typeof ruleConfiguration>>;
+
+function readInvocations(value: unknown, rules: Row[], byId: Map<string, Row>) {
+  if (value === undefined) return [];
+  return array(value, 1000).map(raw => {
     const invocation = object(raw);
     if (invocation.executionSuccessful !== true) invalid("SARIF tool execution did not complete successfully.");
     for (const key of ["toolExecutionNotifications", "toolConfigurationNotifications"]) {
@@ -112,7 +125,17 @@ function checkInvocations(value: unknown) {
         }
       }
     }
-  }
+    const overrides: RuleOverrides = new Map();
+    if (invocation.ruleConfigurationOverrides !== undefined) {
+      for (const item of array(invocation.ruleConfigurationOverrides)) {
+        const override = object(item);
+        const { id } = resolveRule({ rule: override.descriptor }, rules, byId);
+        if (overrides.has(id)) invalid("Duplicate SARIF rule override.");
+        overrides.set(id, ruleConfiguration(override.configuration));
+      }
+    }
+    return overrides;
+  });
 }
 
 function resolveRule(result: Row, rules: Row[], byId: Map<string, Row>) {
@@ -137,7 +160,16 @@ function sarifScore(score: unknown): number {
   return n;
 }
 
-function sarifSeverity(result: Row, rule?: Row): Severity | null {
+function sarifSeverity(result: Row, id: string, rule: Row | undefined,
+  invocations: RuleOverrides[], overriddenLevels: Set<string>): Severity | null {
+  // SARIF §§3.48.6 and 3.27.10 associate a result with the sole invocation
+  // implicitly. Never guess which override produced an ambiguous severity.
+  const provenance = result.provenance === undefined ? {} : object(result.provenance);
+  const index = provenance.invocationIndex === undefined
+    ? (invocations.length === 1 ? 0 : -1) : provenance.invocationIndex;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < -1 || index >= invocations.length) {
+    invalid("Invalid SARIF invocation reference.");
+  }
   const kind = result.kind === undefined ? "fail" : result.kind;
   if (kind !== "fail") {
     if (result.level !== undefined && result.level !== "none") invalid();
@@ -146,7 +178,8 @@ function sarifSeverity(result: Row, rule?: Row): Severity | null {
     invalid("SARIF contains a result that requires review or could not be assessed.");
   }
   const defaultLevel = rule?.defaultConfiguration === undefined ? undefined : object(rule.defaultConfiguration).level;
-  const level = result.level === undefined ? (defaultLevel === undefined ? "warning" : defaultLevel) : result.level;
+  const level = result.level === undefined
+    ? invocations[index]?.get(id)?.level ?? defaultLevel ?? "warning" : result.level;
   if (level !== "error" && level !== "warning" && level !== "note") invalid("Invalid SARIF finding level.");
   const properties = (item?: Row) => item?.properties === undefined ? {} : object(item.properties);
   const override = properties(result)["security-severity"];
@@ -157,27 +190,52 @@ function sarifSeverity(result: Row, rule?: Row): Severity | null {
     const n = sarifScore(score);
     return n >= 9 ? "critical" : n >= 7 ? "high" : n >= 4 ? "moderate" : "low";
   }
+  if (index === -1 && result.level === undefined && overriddenLevels.has(id)) {
+    invalid("Missing SARIF invocation for an overridden level.");
+  }
   return level === "error" ? "high" : level === "warning" ? "moderate" : "low";
 }
 
-type SarifLocation = { uri: string; line?: number; column?: number };
+type SarifLocation = { uri: string; base: string; line?: number; column?: number };
 
-function sarifLocation(result: Row): SarifLocation | null {
+function sarifArtifact(artifact: Row, artifacts: unknown[]) {
+  let { uri, uriBaseId } = artifact;
+  if (artifact.index !== undefined) {
+    const index = artifact.index;
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= artifacts.length) {
+      invalid("Invalid SARIF artifact index.");
+    }
+    const entry = object(artifacts[index]);
+    const location = object(entry.location);
+    // Indices are local to a run. Use the referenced artifact's stable base
+    // and path, and reject unsupported nested or contradictory references.
+    if ((entry.parentIndex !== undefined && entry.parentIndex !== -1) ||
+        (location.index !== undefined && location.index !== index) ||
+        (uri !== undefined && uri !== location.uri) ||
+        (uriBaseId !== undefined && uriBaseId !== location.uriBaseId)) {
+      invalid("Unsupported SARIF artifact reference.");
+    }
+    uri = location.uri;
+    uriBaseId = location.uriBaseId;
+  }
+  if (typeof uri !== "string" || !uri.trim() || uri.length > 2_048) invalid("Invalid SARIF location.");
+  return { uri, base: uriBaseId === undefined ? "" : identifier(uriBaseId) };
+}
+
+function sarifLocation(result: Row, artifacts: unknown[]): SarifLocation | null {
   if (result.locations === undefined) return null;
   for (const raw of array(result.locations, 100)) {
     const location = object(raw);
     if (location.physicalLocation === undefined) continue;
     const physical = object(location.physicalLocation);
     if (physical.artifactLocation === undefined) continue;
-    const artifact = object(physical.artifactLocation);
-    if (artifact.uri === undefined) continue;
-    if (typeof artifact.uri !== "string" || !artifact.uri || artifact.uri.length > 2_048) invalid("Invalid SARIF location.");
+    const artifact = sarifArtifact(object(physical.artifactLocation), artifacts);
     const region = physical.region === undefined ? {} : object(physical.region);
     const line = region.startLine;
     const column = region.startColumn;
     if (line !== undefined && (!Number.isSafeInteger(line) || (line as number) < 1) ||
       column !== undefined && (!Number.isSafeInteger(column) || (column as number) < 1)) invalid("Invalid SARIF location.");
-    return { uri: artifact.uri, ...(line !== undefined && { line: line as number }),
+    return { ...artifact, ...(line !== undefined && { line: line as number }),
       ...(column !== undefined && { column: column as number }) };
   }
   return null;
@@ -201,19 +259,18 @@ function sarifVersion(driver: Row): string | null {
   return value;
 }
 
-function sarifRuleCoverage(rules: Row[]): string {
+function sarifRuleCoverage(rules: Row[], invocations: RuleOverrides[]) {
   const covered = rules.map(rule => {
-    const configuration = rule.defaultConfiguration === undefined ? {} : object(rule.defaultConfiguration);
+    const { enabled, level } = ruleConfiguration(rule.defaultConfiguration === undefined ? {} : rule.defaultConfiguration);
     const properties = rule.properties === undefined ? {} : object(rule.properties);
-    const level = configuration.level;
     const score = properties["security-severity"];
-    if (level !== undefined && level !== "error" && level !== "warning" && level !== "note" && level !== "none") {
-      invalid("Invalid SARIF rule configuration.");
-    }
-    return [identifier(rule.id), level ?? null, score === undefined ? null : sarifScore(score)] as const;
+    return [identifier(rule.id), enabled ?? true, level ?? "warning", score === undefined ? null : sarifScore(score)] as const;
   });
-  covered.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  return JSON.stringify(covered);
+  // Record sparse overrides in invocation order. Expanding every rule for
+  // every invocation could create millions of entries from a small report.
+  const byRule = (a: readonly [string, ...unknown[]], b: readonly [string, ...unknown[]]) =>
+    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+  return [covered.sort(byRule), invocations.map(overrides => [...overrides].sort(byRule))];
 }
 
 function sarifFindings(report: Row, coverage: Set<string>, identify?: Fingerprint): Finding[] {
@@ -224,28 +281,40 @@ function sarifFindings(report: Row, coverage: Set<string>, identify?: Fingerprin
   for (const raw of runs) {
     const run = object(raw);
     if (run.externalPropertyFileReferences !== undefined) invalid("External SARIF files are not supported.");
-    checkInvocations(run.invocations);
     const driver = object(object(run.tool).driver);
     const tool = identifier(driver.name);
     const rules = driver.rules === undefined ? [] : array(driver.rules).map(object);
     const lookup = new Map(rules.map(rule => [identifier(rule.id), rule]));
     if (lookup.size !== rules.length) invalid("Duplicate SARIF driver rule.");
+    const invocations = readInvocations(run.invocations, rules, lookup);
+    const overriddenLevels = new Set<string>();
+    for (const overrides of invocations) {
+      for (const [id, config] of overrides) if (config.level !== undefined) overriddenLevels.add(id);
+    }
+    const artifacts = run.artifacts === undefined ? [] : array(run.artifacts);
     const runIdentity = createHash("sha256")
-      .update(JSON.stringify([tool, sarifVersion(driver), sarifScope(run), sarifRuleCoverage(rules)]))
+      .update(JSON.stringify([tool, sarifVersion(driver), sarifScope(run), sarifRuleCoverage(rules, invocations)]))
       .digest("hex");
     coverage.add(runIdentity);
     const results = array(run.results);
     entries += results.length + rules.length;
     if (entries > maxEntries) invalid("Too many SARIF results or rules.");
+    const hasBaseline = results.length > 0 && object(results[0]).baselineState !== undefined;
     for (const entry of results) {
       const result = object(entry);
+      const state = result.baselineState;
+      if ((state !== undefined) !== hasBaseline ||
+          (hasBaseline && state !== "new" && state !== "unchanged" && state !== "updated" && state !== "absent")) {
+        invalid("Invalid SARIF baseline state.");
+      }
       const { id, descriptor } = resolveRule(result, rules, lookup);
-      const severity = sarifSeverity(result, descriptor);
+      if (state === "absent") continue;
+      const severity = sarifSeverity(result, id, descriptor, invocations, overriddenLevels);
       if (!severity) continue;
-      const location = sarifLocation(result);
+      const location = sarifLocation(result, artifacts);
       const identity = location
-        ? ["sarif-result-v2", runIdentity, tool, id, location.uri, String(location.line ?? ""), String(location.column ?? "")]
-        : ["sarif-result-v2", runIdentity, tool, id];
+        ? ["sarif-result-v3", runIdentity, tool, id, location.base, location.uri, String(location.line ?? ""), String(location.column ?? "")]
+        : ["sarif-result-v3", runIdentity, tool, id];
       const key = JSON.stringify(identity.slice(1));
       const existing = findings.get(key);
       if (!existing) findings.set(key, {
@@ -273,12 +342,12 @@ export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, 
       ...(identify && coverageKey && { fingerprint: identify(format, coverageKey, pluginId) }),
     }));
   } else {
-  const report = reportObject(raw);
+    const report = reportObject(raw);
     const sarifCoverage = new Set<string>();
     rows = format === "npm-audit" ? npmFindings(report, identify)
       : format === "sarif" ? sarifFindings(report, sarifCoverage, identify) : invalid();
     coverageKey = format === "sarif"
-      ? identify?.("coverage-v2", format, ...[...sarifCoverage].sort())
+      ? identify?.("coverage-v3", format, ...[...sarifCoverage].sort())
       : identify?.("coverage-v1", format);
   }
   const counts = emptyCounts();
@@ -286,6 +355,7 @@ export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, 
   rows.sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
   return {
     format, total: rows.length, counts, findings: rows.slice(0, displayLimit), truncated: rows.length > displayLimit,
+    ...(format === "sarif" && { sarifParserVersion: SARIF_PARSER_VERSION }),
     ...(coverageKey && { coverageKey }), ...(hostCount !== undefined && { hostCount }),
   };
 }
