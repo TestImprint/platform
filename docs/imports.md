@@ -127,6 +127,8 @@ CLI flags override the corresponding fields in the JSON, useful for tagging envi
 - **Maximum 1000 results per request** - paginate by calling the endpoint multiple times if you need more.
 - **Test status mapping** - `skipped` remains skipped and does not satisfy a passing release gate. `timedOut` becomes failed. Passed, failed, and error outcomes remain distinct.
 - **Empty reports** return HTTP 400 for an empty JSON results array or a JUnit file without test cases. No suite or report is saved. You can retry a corrected submission with the same report ID.
+- **Saved snapshots** have a combined 128 MiB limit per import. Each stored copy counts its UTF-8 bytes, including run execution definitions, environment snapshots and test case result snapshots. If the import exceeds the limit, the API rolls it back and returns HTTP 413. Split the report into smaller batches with distinct report IDs.
+- **Busy database** — if another import holds the writer too long or a long import would delay job heartbeats, the API returns HTTP 503 without saving partial data. Retry the same payload and report ID after the running jobs or imports finish.
 - **`steps` is optional** - if absent, no step results are created for passing tests; failing tests get a synthetic single step with the error message so the run page isn't empty.
 
 ## API

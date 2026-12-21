@@ -1,7 +1,8 @@
 // Summaries contain no report text, locations, URLs, tool output, versions,
 // dependency trees or raw result objects.
 import { createHash } from "node:crypto";
-import { SARIF_PARSER_VERSION, type SecurityReportFormat } from "./security-formats";
+import { SARIF_PARSER_VERSION, SARIF_SCOPE_VERSION, type SecurityReportFormat } from "./security-formats";
+import type { RESPONSE_SCOPE_VERSION } from "./security-policy";
 import { readNessusReport } from "./nessus-report";
 export type { SecurityReportFormat } from "./security-formats";
 const severities = ["critical", "high", "moderate", "low", "info"] as const;
@@ -15,8 +16,9 @@ type Fingerprint = (...parts: string[]) => string;
 export type SecurityReportSummary = {
   format: SecurityReportFormat;
   sarifParserVersion?: typeof SARIF_PARSER_VERSION;
-  sarifScopeVersion?: 1;
-  runScopeVersion?: 1;
+  sarifScopeVersion?: typeof SARIF_SCOPE_VERSION;
+  runScopeVersion?: typeof RESPONSE_SCOPE_VERSION;
+  harScopeVersion?: typeof RESPONSE_SCOPE_VERSION;
   total: number;
   counts: Record<Severity, number>;
   findings: Finding[];
@@ -277,14 +279,14 @@ function sarifRuleCoverage(rules: Row[], invocations: RuleOverrides[]) {
 
 // SARIF §3.17.3 identifies the category by everything before the final
 // slash. A different build in that category should still be comparable.
-function sarifJob(run: Row, runIdentity: string) {
+function sarifJob(run: Row) {
   const details = run.automationDetails === undefined ? {} : object(run.automationDetails);
   const id = details.id === undefined ? "" : details.id;
   if (typeof id !== "string") invalid("Invalid SARIF automation ID.");
   const correlation = details.correlationGuid === undefined ? null : identifier(details.correlationGuid).toLowerCase();
   // A standalone ID without a correlation GUID can only match itself.
   const category = id.includes("/") ? id.slice(0, id.lastIndexOf("/") + 1) : correlation ? "" : id;
-  return JSON.stringify([runIdentity, category, correlation]);
+  return correlation || /[^/\s]/.test(category) ? [category, correlation] : null;
 }
 
 function sarifFindings(report: Row, identify?: Fingerprint) {
@@ -307,12 +309,15 @@ function sarifFindings(report: Row, identify?: Fingerprint) {
       for (const [id, config] of overrides) if (config.level !== undefined) overriddenLevels.add(id);
     }
     const artifacts = run.artifacts === undefined ? [] : array(run.artifacts);
+    const scope = sarifScope(run);
+    const job = sarifJob(run);
+    // Scope both the job set and each occurrence. Identical relative paths
+    // in different jobs can refer to unrelated source trees.
     const runIdentity = createHash("sha256")
-      .update(JSON.stringify([tool, sarifVersion(driver), sarifScope(run), sarifRuleCoverage(rules, invocations)]))
+      .update(JSON.stringify([tool, sarifVersion(driver), scope, sarifRuleCoverage(rules, invocations), job]))
       .digest("hex");
-    // Keep the RC8 occurrence identity used for defect links. Category
-    // membership affects whether two reports cover the same jobs.
-    jobs.add(sarifJob(run, runIdentity));
+    const scoped = !!(job || scope);
+    if (scoped) jobs.add(runIdentity);
     const results = array(run.results);
     entries += results.length + rules.length;
     if (entries > maxEntries) invalid("Too many SARIF results or rules.");
@@ -330,14 +335,15 @@ function sarifFindings(report: Row, identify?: Fingerprint) {
       if (!severity) continue;
       const location = sarifLocation(result, artifacts);
       const identity = location
-        ? ["sarif-result-v3", runIdentity, tool, id, location.base, location.uri, String(location.line ?? ""), String(location.column ?? "")]
-        : ["sarif-result-v3", runIdentity, tool, id];
+        ? ["sarif-result-v4", runIdentity, tool, id, location.base, location.uri, String(location.line ?? ""), String(location.column ?? "")]
+        : ["sarif-result-v4", runIdentity, tool, id];
       const key = JSON.stringify(identity.slice(1));
       const existing = findings.get(key);
       if (!existing) findings.set(key, {
         id: label("sarif", id, findings.size + 1), severity,
         sourceRun: runIndex + 1, sourceResult: resultIndex + 1,
-        ...(identify && { fingerprint: identify(...identity) }),
+        // Without a stable job or scope, defect assignments stay report-local.
+        ...(identify && scoped && { fingerprint: identify(...identity) }),
       });
       else if (severities.indexOf(severity) < severities.indexOf(existing.severity)) {
         existing.severity = severity;
@@ -346,9 +352,8 @@ function sarifFindings(report: Row, identify?: Fingerprint) {
       }
     }
   }
-  // A repeated identity can mean two indistinguishable jobs or a duplicate
-  // submission. Preserve deduplicated counts but decline comparisons.
-  const coverageKey = jobs.size === runs.length ? identify?.("coverage-v4", "sarif", ...[...jobs].sort()) : undefined;
+  // Every run, including an empty one, must supply a distinct, stable scope.
+  const coverageKey = jobs.size === runs.length ? identify?.("coverage-v5", "sarif", ...[...jobs].sort()) : undefined;
   return { rows: [...findings.values()], coverageKey };
 }
 
@@ -386,7 +391,7 @@ export function parseSecurityReport(format: SecurityReportFormat, raw: unknown, 
   return {
     format, total: rows.length, counts, findings, truncated: rows.length > displayLimit,
     ...(format === "sarif" && { sarifParserVersion: SARIF_PARSER_VERSION }),
-    ...(format === "sarif" && coverageKey && { sarifScopeVersion: 1 as const }),
+    ...(format === "sarif" && coverageKey && { sarifScopeVersion: SARIF_SCOPE_VERSION }),
     ...(coverageKey && { coverageKey }), ...(hostCount !== undefined && { hostCount }),
   };
 }

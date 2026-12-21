@@ -7003,8 +7003,13 @@ export interface components {
         HarAssessmentInput: {
             /** @enum {string} */
             profile: "web" | "api" | "sensitive";
-            /** @description Browser-generated digest of the assessed request scope. */
-            scopeKey: string;
+            /** @description Browser-generated digest of the assessed request scope. Use null when any included request has query parameters. */
+            scopeKey: string | null;
+            /**
+             * @description Version 2 excludes query-dependent observations from comparisons. Older clients can still submit counts without this field.
+             * @constant
+             */
+            scopeVersion?: 2;
             documents: number;
             apiResponses: number;
             checks: {
@@ -7080,6 +7085,8 @@ export interface components {
             sarifScopeVersion?: number;
             /** @description Version of the observed response comparison scope. */
             runScopeVersion?: number;
+            /** @description Version of the HAR request comparison scope. */
+            harScopeVersion?: number;
             /** @description False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. */
             coverageComplete?: boolean;
             assessment?: {
@@ -7129,8 +7136,13 @@ export interface components {
             status: "passed" | "failed" | "unavailable";
             documents: number;
             apiResponses: number;
-            /** @description Digest of responses observed by the runner. Older runs may omit this value. */
+            /** @description Digest of comparable responses observed by the runner. Absent for incomplete or query-dependent observations. */
             observedScope?: string;
+            /**
+             * @description Only observations with version 2 can establish a comparison.
+             * @constant
+             */
+            scopeVersion?: 2;
             checks: {
                 id: components["schemas"]["SecurityCheck"];
                 passed: number;
@@ -13478,6 +13490,20 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The report exceeds the size or snapshot limit. Split the results into smaller batches. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The database is busy. No partial import was saved. Retry with the same payload and report ID. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     importJUnitResults: {
@@ -13524,6 +13550,20 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             /** @description Conflicting report identity */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The report exceeds the size or snapshot limit. Split the results into smaller batches. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The database is busy. No partial import was saved. Retry with the same payload and report ID. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

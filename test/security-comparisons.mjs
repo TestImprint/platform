@@ -27,6 +27,7 @@ function audit(id, entries, key = identify()) {
 function sarif(id, tools, key = identify()) {
   const runs = tools.map(([name, rules]) => ({
     tool: { driver: { name } },
+    automationDetails: { id: "build/" },
     results: rules.map(([ruleId, level]) => ({ ruleId, level, message: { text: privateNote } })),
   }));
   return report(id, parseSecurityReport("sarif", { version: "2.1.0", runs }, key));
@@ -99,7 +100,7 @@ function configured(id, enabled, overrides, results = []) {
   ] };
   const invocations = [{ executionSuccessful: true, ruleConfigurationOverrides: overrides }];
   return report(id, parseSecurityReport("sarif", {
-    version: "2.1.0", runs: [{ tool: { driver }, invocations, results }],
+    version: "2.1.0", runs: [{ tool: { driver }, automationDetails: { id: "build/" }, invocations, results }],
   }, identify()));
 }
 const hit = { ruleId: "X1", message: { text: privateNote } };
@@ -134,12 +135,35 @@ assert.deepEqual(evidenceSnapshot("demo", [], removed, both).findings, []);
 unavailable(jobs("replacement", [job("private-other/", []), backend]), both);
 unavailable(jobs("same-category", [frontend, job("private-frontend/2", [])]), both);
 unavailable(jobs("unnamed", [job(undefined, files), job(undefined, [])]), jobs("single", [job(undefined, [])]));
-unavailable({ ...both, id: "legacy", sarifScopeVersion: undefined }, both);
-unavailable(both, { ...both, id: "legacy", sarifScopeVersion: undefined });
+for (const sarifScopeVersion of [undefined, 1]) {
+  const legacy = { ...both, id: "legacy", sarifScopeVersion };
+  unavailable(legacy, both);
+  unavailable(both, legacy);
+}
+// The same path in separate jobs can point to different source trees.
+const samePath = category => {
+  const run = job(category, ["src/handler.ts"]);
+  const location = run.results[0].locations[0].physicalLocation;
+  location.artifactLocation.uriBaseId = "SRCROOT";
+  location.region = { startLine: 5 };
+  return run;
+};
+const collision = jobs("collision", [samePath("private-frontend/"), samePath("private-backend/")]);
+assert.equal(collision.total, 2);
+assert.notEqual(collision.findings[0].fingerprint, collision.findings[1].fingerprint);
+assert.notEqual(collision.findings[0].occurrence, collision.findings[1].occurrence);
+const moved = compareReports(
+  jobs("new-job", [job("private-frontend/", []), samePath("private-backend/")]),
+  jobs("old-job", [samePath("private-frontend/"), backend]),
+);
+assert.deepEqual(moved.items.map(f => f.change), ["new", "resolved"]);
+assert.doesNotMatch(JSON.stringify(collision), /SRCROOT|handler|private-/);
 const correlationGuid = "11111111-2222-3333-8888-aaaaaaaaaaaa";
 const firstBuild = jobs("first-build", [job("nightly/1", files, correlationGuid)]);
 const secondBuild = jobs("second-build", [job("nightly/2", files, correlationGuid.toUpperCase())]);
 assert.equal(secondBuild.coverageKey, firstBuild.coverageKey);
+assert.equal(jobs("correlated", [job(undefined, [], correlationGuid)]).coverageKey?.length, 64);
+assert.deepEqual(compareReports(secondBuild, firstBuild).items.map(f => f.change), ["recurring", "recurring"]);
 unavailable(jobs("changed", [job("nightly/2", files, correlationGuid.replace("1111", "2222"))]), firstBuild);
 
 // The flat summary index drives assignment. A reordering must preserve each

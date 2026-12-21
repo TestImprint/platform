@@ -2370,6 +2370,8 @@ paths:
               schema: { $ref: '#/components/schemas/ImportResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { description: Report ID already exists with different content }
+        '413': { description: The report exceeds the size or snapshot limit. Split the results into smaller batches. }
+        '503': { description: The database is busy. No partial import was saved. Retry with the same payload and report ID. }
 
   /api/import/junit:
     post:
@@ -2410,6 +2412,8 @@ paths:
               schema: { $ref: '#/components/schemas/ImportResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { description: Conflicting report identity }
+        '413': { description: The report exceeds the size or snapshot limit. Split the results into smaller batches. }
+        '503': { description: The database is busy. No partial import was saved. Retry with the same payload and report ID. }
 
   /api/reports/imports:
     get:
@@ -13862,7 +13866,8 @@ components:
       required: [profile, scopeKey, documents, apiResponses, checks]
       properties:
         profile: { type: string, enum: [web, api, sensitive] }
-        scopeKey: { type: string, pattern: '^[a-f0-9]{64}$', description: Browser-generated digest of the assessed request scope. }
+        scopeKey: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: Browser-generated digest of the assessed request scope. Use null when any included request has query parameters. }
+        scopeVersion: { type: integer, const: 2, description: Version 2 excludes query-dependent observations from comparisons. Older clients can still submit counts without this field. }
         documents: { type: integer, minimum: 0, maximum: 20000 }
         apiResponses: { type: integer, minimum: 0, maximum: 20000 }
         checks:
@@ -13948,6 +13953,7 @@ components:
         sarifParserVersion: { type: integer, description: Version of the SARIF interpretation used for release eligibility. }
         sarifScopeVersion: { type: integer, description: Version of the SARIF job coverage used for report comparisons. }
         runScopeVersion: { type: integer, description: Version of the observed response comparison scope. }
+        harScopeVersion: { type: integer, description: Version of the HAR request comparison scope. }
         coverageComplete: { type: boolean, description: False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. }
         assessment:
           type: object
@@ -14000,7 +14006,8 @@ components:
         status: { type: string, enum: [passed, failed, unavailable] }
         documents: { type: integer }
         apiResponses: { type: integer }
-        observedScope: { type: string, pattern: '^[a-f0-9]{64}$', description: Digest of responses observed by the runner. Older runs may omit this value. }
+        observedScope: { type: string, pattern: '^[a-f0-9]{64}$', description: Digest of comparable responses observed by the runner. Absent for incomplete or query-dependent observations. }
+        scopeVersion: { type: integer, const: 2, description: Only observations with version 2 can establish a comparison. }
         checks:
           type: array
           items:

@@ -1,6 +1,6 @@
 import type { SecurityReportSummary } from "./security-reports";
-import type { SecurityReport, VulnerabilityThreshold } from "./security-policy";
-import { SARIF_PARSER_VERSION } from "./security-formats";
+import { RESPONSE_SCOPE_VERSION, type SecurityReport, type VulnerabilityThreshold } from "./security-policy";
+import { SARIF_PARSER_VERSION, SARIF_SCOPE_VERSION } from "./security-formats";
 
 export const levels = ["critical", "high", "moderate", "low", "info"] as const;
 export type ImportedReport = SecurityReportSummary & {
@@ -23,10 +23,12 @@ export function sameSeries(report: ImportedReport, other: ImportedReport) {
 }
 
 export function complete(report: ImportedReport) {
-  // Older summaries can still satisfy pinned release requirements, but they
-  // cannot distinguish jobs that used the same driver and configuration.
+  if (report.format === "har" && report.harScopeVersion !== RESPONSE_SCOPE_VERSION) return false;
+  if (report.format === "run-checks" && report.runScopeVersion !== RESPONSE_SCOPE_VERSION) return false;
+  // Keep older release pins valid without assuming their occurrence IDs
+  // distinguish jobs that used the same driver and configuration.
   if (report.format === "sarif" &&
-      (report.sarifParserVersion !== SARIF_PARSER_VERSION || report.sarifScopeVersion !== 1)) return false;
+      (report.sarifParserVersion !== SARIF_PARSER_VERSION || report.sarifScopeVersion !== SARIF_SCOPE_VERSION)) return false;
   return report.coverageComplete !== false && typeof report.coverageKey === "string" && /^[a-f0-9]{64}$/.test(report.coverageKey) && !report.truncated && report.findings.length === report.total &&
     report.findings.every(f => f.fingerprint && /^[a-f0-9]{64}$/.test(f.fingerprint)) &&
     new Set(report.findings.map(f => f.fingerprint)).size === report.total;

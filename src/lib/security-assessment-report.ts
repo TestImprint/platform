@@ -1,15 +1,15 @@
 import { assessmentProfiles, assessmentRuleId, assessmentRules, type AssessmentProfile } from "./security-assessment";
-import { readSecurityReport, SECURITY_CHECKS, type SecurityCheck } from "./security-policy";
+import { readSecurityReport, RESPONSE_SCOPE_VERSION, SECURITY_CHECKS, type SecurityCheck } from "./security-policy";
 import type { SecurityReportSummary } from "./security-reports";
 
 export function summarizeAssessment(
   format: "har" | "run-checks",
   raw: unknown,
   profile: AssessmentProfile | "run",
-  scopeKey: string,
+  scopeKey: string | null,
   identify: (...parts: string[]) => string,
 ): SecurityReportSummary {
-  if (!/^[a-f0-9]{64}$/.test(scopeKey)) throw new Error("Assessment scope is unavailable.");
+  if (scopeKey !== null && !/^[a-f0-9]{64}$/.test(scopeKey)) throw new Error("Invalid assessment scope.");
   if (format === "har" && profile === "run" || format === "run-checks" && profile !== "run") {
     throw new Error("Assessment source and profile do not match.");
   }
@@ -34,10 +34,13 @@ export function summarizeAssessment(
     }
   }
   const checkIds = report.checks.map(row => row.id).sort();
-  const coverageKey = format === "har"
-    ? identify("coverage-v1", format, profile, scopeKey, ...checkIds)
-    : report.observedScope && identify("run-coverage-v1", scopeKey, report.observedScope,
+  let coverageKey: string | undefined;
+  if (scopeKey && format === "har") {
+    coverageKey = identify("coverage-v2", format, profile, scopeKey, ...checkIds);
+  } else if (scopeKey && report.observedScope) {
+    coverageKey = identify("run-coverage-v2", scopeKey, report.observedScope,
       String(report.documents), String(report.apiResponses), ...checkIds);
+  }
   const counts: SecurityReportSummary["counts"] = { critical: 0, high: 0, moderate: 0, low: 0, info: 0 };
   const findings = applicable.filter(row => row.failed > 0).map(row => {
     const id = row.id as SecurityCheck;
@@ -52,7 +55,8 @@ export function summarizeAssessment(
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
   return {
     format, total: findings.length, counts, findings, truncated: false, coverageKey,
-    ...(format === "run-checks" && coverageKey ? { runScopeVersion: 1 as const } : {}),
+    ...(format === "run-checks" && coverageKey ? { runScopeVersion: RESPONSE_SCOPE_VERSION } : {}),
+    ...(format === "har" && coverageKey ? { harScopeVersion: RESPONSE_SCOPE_VERSION } : {}),
     assessment: {
       profile, documents: report.documents, apiResponses: report.apiResponses,
       checkedRules: applicable.length, passedRules: applicable.length - findings.length,

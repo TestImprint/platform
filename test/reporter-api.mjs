@@ -4,13 +4,96 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const dir = await mkdtemp(join(tmpdir(), 'testimprint-reporter-api-'));
-Object.assign(process.env, { DATABASE_URL:`file:${join(dir,'test.db')}`, AUTH_SECRET:'report-api-auth-secret-at-least-thirty-two', ENVIRONMENT_SECRET_KEY:'report-api-encryption-at-least-thirty-two', NODE_ENV:'test', RUN_QUEUE_WORKER_DISABLED:'1' });
+Object.assign(process.env, { DATABASE_URL:`file:${join(dir,'test.db')}?socket_timeout=2`, REDIS_URL:'', AUTH_SECRET:'report-api-auth-secret-at-least-thirty-two', ENVIRONMENT_SECRET_KEY:'report-api-encryption-at-least-thirty-two', NODE_ENV:'test', RUN_QUEUE_WORKER_DISABLED:'1' });
 await writeFile(join(dir,'test.db'),'');
 const migrated=spawnSync(process.execPath,[resolve('node_modules/prisma/build/index.js'),'migrate','deploy'],{env:process.env,encoding:'utf8'}); assert.equal(migrated.status,0,migrated.stderr||migrated.stdout);
-const { prisma }=await import('../src/server/db.ts'), { app }=await import('../src/server/app.ts'), { createSessionToken }=await import('../src/server/auth.ts'), { parseJUnitXml }=await import('../src/lib/reports/index.ts');
+const { prisma, disconnectDatabase }=await import('../src/server/db.ts'), { app }=await import('../src/server/app.ts'), { createSessionToken }=await import('../src/server/auth.ts'), { parseJUnitXml }=await import('../src/lib/reports/index.ts');
+const { reportTransaction, reserveSnapshotBytes } = await import('../src/server/report-store.ts');
+const { readiness } = await import('../src/server/observability.ts');
+
+async function checkImportAvailability(workspaceId, otherWorkspaceId) {
+  const maxBytes = 128 * 1024 * 1024;
+  assert.equal(reserveSnapshotBytes(maxBytes - 4, 'a', '€'), maxBytes);
+  assert.throws(() => reserveSnapshotBytes(maxBytes - 3, 'a', '€'),
+    error => error.status === 413 && /smaller batches/.test(error.message));
+  const pending = { workspaceId, name: 'Uncommitted', kind: 'import-fixture' };
+  const entered = Promise.withResolvers(), finish = Promise.withResolvers();
+  const writing = reportTransaction(async tx => {
+    // Exceed the default page cache so this exercises SQLite's reader lock too.
+    await tx.labRecord.create({ data: { ...pending, data: 'x'.repeat(3 * 1024 * 1024) } });
+    entered.resolve();
+    await finish.promise;
+  });
+  let timer;
+  try {
+    await Promise.race([entered.promise, writing]);
+    const [health, visible] = await Promise.race([
+      Promise.all([readiness(), prisma.labRecord.count({ where: pending })]),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Readiness queued behind import')), 1500); }),
+    ]);
+    assert(health.ready);
+    assert.equal(visible, 0);
+  } finally {
+    clearTimeout(timer);
+    finish.resolve();
+    await writing;
+  }
+  assert.equal(await prisma.labRecord.count({ where: pending }), 1);
+
+  // A worker in a different workspace must be able to renew even if an
+  // unrelated report stops making progress. The entire import must roll back.
+  const lease = await prisma.labRecord.create({ data: { workspaceId: otherWorkspaceId,
+    name: 'Heartbeat', kind: 'lease-fixture', status: 'running', expiresAt: new Date(Date.now() + 45_000) } });
+  const started = Promise.withResolvers(), complete = Promise.withResolvers();
+  const first = reportTransaction(async () => {
+    started.resolve();
+    await complete.promise;
+  });
+  await Promise.race([started.promise, first]);
+  const { createRuntimePrismaClient, sqliteRuntimeUrl } = await import('../src/server/platform-runner-env.ts');
+  assert.equal(sqliteRuntimeUrl('file:test.db?connection_limit=3&socket_timeout=8', true), 'file:test.db?connection_limit=1&socket_timeout=8');
+  const worker = createRuntimePrismaClient();
+  try {
+    await worker.$connect();
+    const next = reportTransaction(tx => tx.labRecord.findUniqueOrThrow({ where: { id: lease.id } }));
+    const heartbeat = client => client.labRecord.update({ where: { id: lease.id }, data: { version: { increment: 1 } } });
+    const concurrent = Promise.all([first, next, heartbeat(prisma), heartbeat(worker)]);
+    // Let Prisma enqueue the renewals while the first import owns the writer.
+    await new Promise(resolve => setImmediate(resolve));
+    complete.resolve();
+    const [, observed] = await concurrent;
+    assert.equal(observed.version, lease.version + 2, 'The second import jumped ahead of a pending heartbeat');
+  } finally {
+    complete.resolve();
+    await worker.$disconnect();
+  }
+
+  const acquired = Promise.withResolvers(), release = Promise.withResolvers();
+  const stalled = reportTransaction(async tx => {
+    await tx.labRecord.deleteMany({ where: pending });
+    acquired.resolve();
+    await release.promise;
+  });
+  try {
+    await Promise.race([acquired.promise, stalled]);
+    const renewed = await prisma.labRecord.updateMany({ where: { id: lease.id, expiresAt: { gt: new Date() } },
+      data: { expiresAt: new Date(Date.now() + 60_000) } });
+    assert.equal(renewed.count, 1);
+  } finally {
+    release.resolve();
+    await assert.rejects(stalled, error => error.status === 503 && /same ID/.test(error.message));
+  }
+  assert.equal(await prisma.labRecord.count({ where: pending }), 1);
+  await prisma.labRecord.delete({ where: { id: lease.id } });
+  await reportTransaction(tx => tx.labRecord.deleteMany({ where: pending }));
+  assert.equal(await prisma.labRecord.count({ where: pending }), 0);
+  console.log('Report imports preserved readiness, isolated uncommitted changes, yielded for a lease renewal, and rolled back for a safe retry.');
+}
+
 try {
   const user=await prisma.user.create({data:{email:'owner@report-api.test',password:'unused',workspace:'Report API'}}), viewer=await prisma.user.create({data:{email:'viewer@report-api.test',password:'unused',workspace:'Report API'}});
   const ws=await prisma.workspace.create({data:{ownerId:user.id,name:'Report API',slug:'report-api'}}), other=await prisma.workspace.create({data:{ownerId:user.id,name:'Other',slug:'report-other'}});
+  await checkImportAvailability(ws.id, other.id);
   await prisma.workspaceMember.createMany({data:[{userId:user.id,workspaceId:ws.id,role:'owner'},{userId:viewer.id,workspaceId:ws.id,role:'viewer'},{userId:user.id,workspaceId:other.id,role:'owner'}]});
   const token=await createSessionToken(user.id,ws.id), readonly=await createSessionToken(viewer.id,ws.id), foreign=await createSessionToken(user.id,other.id);
   const request=async(path,method='GET',body,auth=token,type='application/json')=> { const res=await app.request(path,{method,headers:{Authorization:`Bearer ${auth}`,'Content-Type':type},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body}); return {status:res.status,data:res.headers.get('content-type')?.includes('json')?await res.json():await res.text()}; };
@@ -73,4 +156,4 @@ try {
   const interrupted = await prisma.run.findUniqueOrThrow({where:{id:redacted.data.runs[0].id},include:{failureCluster:true}});
   assert.equal(interrupted.failureCluster.category,"execution");
   console.log('Reporter API passed: isolated migrations, durable imports, truthful outcomes, redaction, scoped exports, explicit batches, stable flow identity, required quality gates, permissions and rollback.');
-} finally { await prisma.$disconnect(); await rm(dir,{recursive:true,force:true}); }
+} finally { await disconnectDatabase(); await rm(dir,{recursive:true,force:true}); }

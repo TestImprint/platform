@@ -18,7 +18,7 @@ function entry(type, url, headers = common, mimeType = "", method = "GET") {
   };
 }
 
-const page = entry("document", origin + "/private-cart?token=private-query#private-id", [
+const page = entry("document", origin + "/private-cart#private-id", [
   ...common, field("Content-Security-Policy", "default-src 'self'"), field("content-security-policy", "frame-ancestors 'none'"),
   field("referrer-policy", "no-referrer"), field("Cross-Origin-Opener-Policy", "same-origin"),
   field("Cache-Control", "private"), field("cache-control", "no-store"),
@@ -39,7 +39,8 @@ assert.deepEqual(capture.origins, [
 ]);
 assert.doesNotMatch(JSON.stringify(capture), /private-|secret-/);
 const web = await capture.assess(origin, "web");
-assert.deepEqual(Object.keys(web).sort(), ["apiResponses", "checks", "documents", "profile", "scopeKey"]);
+assert.deepEqual(Object.keys(web).sort(), ["apiResponses", "checks", "documents", "profile", "scopeKey", "scopeVersion"]);
+assert.equal(web.scopeVersion, 2);
 assert.equal(web.profile, "web");
 assert.equal(web.documents, 1);
 assert.equal(web.apiResponses, 1);
@@ -63,8 +64,21 @@ await assert.rejects(readHarCapture(har([page])).assess(origin, "api"), /API res
 await assert.rejects(capture.assess("https://private-unknown.test", "web"), /Select an origin/);
 await assert.rejects(capture.assess(origin, "__proto__"), /profile/);
 
-// Only the distinct method, origin, pathname and response kind determine coverage.
-const changed = entry(undefined, origin + "/private-cart?token=changed", [field("Content-Type", "text/html; charset=UTF-8")]);
+// A query prevents comparison only for profiles that include its response.
+for (const view of ["admin", "public"]) {
+  const variant = entry("document", origin + "/private-cart?view=" + view + "&token=private-query");
+  const captured = readHarCapture(har([variant, api]));
+  const selected = await captured.assess(origin, "web");
+  assert.equal(selected.scopeKey, null);
+  assert.doesNotMatch(JSON.stringify(selected), /private-query|view=|token=/);
+  assert.equal((await captured.assess(origin, "api")).scopeKey, apiOnly.scopeKey);
+}
+const redacted = entry("fetch", origin + "/private-total");
+redacted.request.queryString = [{ name: "view", value: "private-query" }];
+assert.equal((await readHarCapture(har([redacted])).assess(origin, "api")).scopeKey, null);
+
+// Reordering and fragments do not change the request scope.
+const changed = entry(undefined, origin + "/private-cart", [field("Content-Type", "text/html; charset=UTF-8")]);
 const json = entry(undefined, origin + "/private-total#changed", [], "application/problem+json");
 const reordered = readHarCapture(har([json, changed, json]));
 const repeated = await reordered.assess(origin, "web");

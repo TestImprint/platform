@@ -109,6 +109,18 @@ try {
   await page.locator(".swagger-ui .info .title").waitFor({ timeout: 30_000 });
   assert.equal(localVendorRequests.length, 3, "Swagger UI CSS and two scripts must load from the app origin.");
   assert(localVendorRequests.every(url => new URL(url).origin === origin));
+  const servers = page.locator(".swagger-ui .servers select");
+  assert.equal(await servers.inputValue(), origin, "Try it out must default to the page origin.");
+  assert.equal(await servers.locator("option").count(), 1);
+  await page.locator("#operations-tag-Auth").getByRole("button").click();
+  const currentUser = page.locator("#operations-Auth-authMe");
+  await currentUser.locator(".opblock-summary-control").click();
+  await currentUser.getByText("No parameters", { exact: true }).waitFor();
+  const [me] = await Promise.all([
+    page.waitForResponse(origin + "/api/auth/me"),
+    currentUser.getByRole("button", { name: "Execute", exact: true }).click(),
+  ]);
+  assert.equal(me.status(), 401, "An anonymous request must reach the local session endpoint.");
   assert.deepEqual(await violations(), [], "The self-hosted API playground must work under CSP.");
 
   await page.goto(origin + "/recorder-fixture.html");

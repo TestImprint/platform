@@ -51,6 +51,22 @@ try {
   const playground = await app.request("/api-playground.html");
   assert.equal(await playground.text(), "<h1>API playground</h1>");
   assert.match(playground.headers.get("content-security-policy"), /(?:^|; )script-src 'self'(?:;|$)/);
+
+  // Recorder and picker sockets use the page location even on an alternate origin.
+  const connections = async (url, publicUrl) => {
+    process.env.PUBLIC_APP_URL = publicUrl;
+    const response = await app.request(url, {
+      headers: { "X-Forwarded-Host": "proxy.example", "X-Forwarded-Proto": "https" },
+    });
+    return response.headers.get("content-security-policy").split("; ").find(rule => rule.startsWith("connect-src "));
+  };
+  assert.equal(await connections("http://localhost:4100/signin", "https://app.example:8443/dashboard"),
+    "connect-src 'self' ws://localhost:4100 wss://app.example:8443");
+  assert.equal(await connections("https://app.example/signin", "https://app.example:443"),
+    "connect-src 'self' wss://app.example");
+  assert.equal(await connections("https://alternate.example/signin", "https://*.example"),
+    "connect-src 'self' wss://alternate.example");
+
   assert.equal((await (await app.request("/healthz")).json()).ok, true);
   assert.equal((await app.request("/api/openapi.json")).status, 200);
   const head = await app.request("/dashboard", { method: "HEAD" });

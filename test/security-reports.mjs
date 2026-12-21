@@ -147,6 +147,15 @@ const runA = scopedSarif(scopeA, [sameLocation]).runs[0];
 const runB = scopedSarif("b".repeat(64), [sameLocation]).runs[0];
 const runNewVersion = scopedSarif(scopeA, [sameLocation], "1.0.1").runs[0];
 const combined = runs => parseSecurityReport("sarif", { version: "2.1.0", runs }, identify);
+for (const automationDetails of [undefined, {}, { id: "" }, { id: " " }, { id: "/1" }]) {
+  const unscoped = { ...runA, properties: undefined, automationDetails };
+  for (const runs of [[unscoped], [runB, unscoped]]) {
+    const summary = combined(runs);
+    assert.equal(summary.coverageKey, undefined, "each job needs explicit scope evidence");
+    assert.equal(summary.sarifScopeVersion, undefined);
+    assert.equal(summary.counts.high, runs.length, "unscoped results still count toward the threshold");
+  }
+}
 const artifacts = ["private-fixture-a.ts", "private-fixture-b.ts"].map((uri, index) =>
   ({ location: { index, uri, uriBaseId: "private-fixture-src" } }));
 const at = (artifactLocation, startLine = 5) => ({ ...result,
@@ -154,7 +163,7 @@ const at = (artifactLocation, startLine = 5) => ({ ...result,
 const located = results => combined([{ ...runA, artifacts, results }]);
 const indexed = located([at({ index: 0 }), at({ index: 1 }), at({ index: 1 }, 8)]);
 assert.equal(indexed.total, 3);
-assert.equal(indexed.sarifScopeVersion, 1);
+assert.equal(indexed.sarifScopeVersion, 2);
 assert.equal(new Set(indexed.findings.map(f => f.occurrence)).size, 3);
 assert.doesNotMatch(JSON.stringify(indexed), absent);
 const inline = artifacts.map(({ location: { uri, uriBaseId } }) => ({ uri, uriBaseId }));

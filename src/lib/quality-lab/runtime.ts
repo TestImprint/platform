@@ -73,6 +73,9 @@ async function runCommand(command: string[], cwd: string, report: string, signal
     const finish = (error?: Error, code?: number) => {
       if (finished) return;
       finished = true;
+      // The launcher can close before descendants with separate stdio exit.
+      // Enforce cancellation on the whole group before retiring the timeout.
+      if (stopped && process.platform !== "win32" && child.pid) kill("SIGKILL");
       clearTimeout(timer); clearTimeout(escalation); clearTimeout(hardDeadline);
       signal?.removeEventListener("abort", stop);
       if (error) reject(error); else done(code!);

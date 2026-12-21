@@ -18,7 +18,7 @@ const [
   { startRunQueueWorker, stopRunQueueWorker },
   { startArtifactRetention, stopArtifactRetention },
   { closeRedis },
-  { prisma },
+  { disconnectDatabase },
   { startQualityLabWorker, stopQualityLabWorker },
   { startDataStreamWorker, stopDataStreamWorker },
   { startSecurityScanScheduler, stopSecurityScanScheduler },
@@ -87,7 +87,7 @@ async function shutdown(signal: string): Promise<void> {
   stopArtifactRetention();
   await Promise.allSettled([stopQualityLabWorker(), stopDataStreamWorker()]);
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.allSettled([prisma.$disconnect(), closeRedis(), shutdownTelemetry()]);
+  await Promise.allSettled([disconnectDatabase(), closeRedis(), shutdownTelemetry()]);
 }
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

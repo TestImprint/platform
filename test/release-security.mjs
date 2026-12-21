@@ -65,7 +65,7 @@ await withHostedAuth("test", async ({ prisma }) => {
   const gate = reportId => ({ securityGate: { commitSha: commitSha.toUpperCase(), reportId } });
   const submit = (results, commit = commitSha, identity) => call("quality/security-reports", "POST", {
     name: "CI", format: "sarif", commitSha: commit,
-    report: { version: "2.1.0", runs: [{ tool: { driver: { name: "Fixture" } }, results }] },
+    report: { version: "2.1.0", runs: [{ tool: { driver: { name: "Fixture" } }, automationDetails: { id: "ci/" }, results }] },
   }, 201, identity);
   const failed = await submit([{ ruleId: "TEST-01", level: "error", message: { text: "private fixture" } }]);
   const passed = await submit([], commitSha, ci);
@@ -174,21 +174,22 @@ await withHostedAuth("test", async ({ prisma }) => {
   await patch({ status: "active" }, 403, ci);
   await patch({ status: "active" });
 
-  // RC8 pins still have valid threshold counts. Their job scope was not
-  // recorded, so an upgrade must withhold them from comparison only.
+  // Older release pins have valid threshold counts. Their job identity was
+  // absent or omitted from occurrences, so withhold comparisons only.
   const where = { id: passed.id };
   const saved = await prisma.labRecord.findUniqueOrThrow({ where });
   const previous = JSON.parse(saved.data);
-  assert.equal(previous.sarifScopeVersion, 1);
+  assert.equal(previous.sarifScopeVersion, 2);
   assert.ok(previous.coverageKey);
-  delete previous.sarifScopeVersion;
-  await prisma.labRecord.update({ where, data: { data: JSON.stringify(previous) } });
-  assert.equal((await get()).securityGate.status, "passed");
-  const list = await call("quality/security-reports?report=" + passed.id, "GET");
-  const legacy = list.reports.find(item => item.id === passed.id);
-  assert.equal(legacy.sarifParserVersion, 2);
-  assert.equal(legacy.coverageKey, undefined);
-  assert.ok(list.reports.find(item => item.id === failed.id).coverageKey);
+  for (const sarifScopeVersion of [undefined, 1]) {
+    await prisma.labRecord.update({ where, data: { data: JSON.stringify({ ...previous, sarifScopeVersion }) } });
+    assert.equal((await get()).securityGate.status, "passed");
+    const list = await call("quality/security-reports?report=" + passed.id, "GET");
+    const legacy = list.reports.find(item => item.id === passed.id);
+    assert.equal(legacy.sarifParserVersion, 2);
+    assert.equal(legacy.coverageKey, undefined);
+    assert.ok(list.reports.find(item => item.id === failed.id).coverageKey);
+  }
 
   // A missing or corrupted pinned record fails closed, even after reopening.
   for (const [data, expected] of [

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createSecurityCollector, type SecurityCollector } from "../security-policy";
+import { createSecurityCollector, RESPONSE_SCOPE_VERSION, type SecurityCollector } from "../security-policy";
 
 // Match only the responses actually observed. Keep this in the runner so the
 // browser-side HAR reader never needs Node APIs or access to test-run data.
@@ -20,7 +20,9 @@ export function createRunSecurityCollector(
         return;
       }
       const url = new URL(rawUrl);
-      if (url.protocol !== "https:" && url.protocol !== "http:") {
+      // A query can select different data. Count the checks, but never retain
+      // query values or treat two such responses as interchangeable.
+      if (url.search || (url.protocol !== "https:" && url.protocol !== "http:")) {
         comparable = false;
         return;
       }
@@ -38,8 +40,8 @@ export function createRunSecurityCollector(
       const report = collector.report();
       if (!comparable || !responses.length || responses.length !== report.documents + report.apiResponses) return report;
       const observedScope = createHash("sha256")
-        .update(JSON.stringify(["run-responses-v1", flowId, responses.slice().sort()])).digest("hex");
-      return { ...report, observedScope };
+        .update(JSON.stringify(["run-responses-v2", flowId, responses.slice().sort()])).digest("hex");
+      return { ...report, observedScope, scopeVersion: RESPONSE_SCOPE_VERSION };
     },
   };
 }

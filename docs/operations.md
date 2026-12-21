@@ -4,7 +4,9 @@ The bundled deployment runs one API, local workers, and SQLite on a single host.
 
 ## SQLite concurrency
 
-Each runtime client queues queries on a single SQLite connection by default. This keeps concurrent writes from blocking transaction completion on small hosts. Worker processes still have independent clients and share the same database. The application preserves an explicit `connection_limit` in the database URL. For Compose, check `TESTIMPRINT_DATABASE_URL` if an existing override sets a higher limit. Keep the original file path and volume when changing pool settings.
+Each runtime client queues queries on a single SQLite connection by default. Report imports use a dedicated single connection so API reads and readiness checks can continue during the import. This connection holds changed pages in memory until commit. The API and workers preserve an explicit `connection_limit` in the database URL. For Compose, check `TESTIMPRINT_DATABASE_URL` if an existing override sets a higher limit. Keep the original file path and volume when changing pool settings.
+
+SQLite allows one writer at a time across all workspaces. Imports can wait up to 15 seconds for another import. An import can use up to 120 seconds when no jobs hold leases. With active leases, the write transaction gets 75% of SQLite’s busy timeout, capped at 10 seconds, to leave time for job heartbeats. Exceeding the queue wait or the shorter transaction limit returns HTTP 503 without saving partial data. Retry the same report and ID after running jobs or imports finish.
 
 Review the application logs alongside readiness. A healthy HTTP response alone cannot rule out errors in scheduled maintenance, lease cleanup or queue polling. Investigate socket timeouts and worker errors before promotion.
 

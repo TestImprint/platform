@@ -243,7 +243,7 @@ await withHostedAuth("production", async ({ prisma }) => {
     async function importLocations(files) {
       const response = await page.request.post(endpoint, { data: {
         format: "sarif", name: "Location references", report: { version: "2.1.0", runs: [{
-          tool: { driver: { name: "Fixture" } },
+          tool: { driver: { name: "Fixture" } }, automationDetails: { id: "locations/" },
           results: files.map(uri => ({ ruleId: "A123", level: "error", message: { text: "Demo" },
             locations: [{ physicalLocation: { artifactLocation: { uri } } }] })),
         }] },

@@ -35,11 +35,12 @@ await withHostedAuth("test", async ({ prisma }) => {
     body: JSON.stringify(body),
   });
   const secret = "never-keep-raw-secret-id";
-  const importReport = async (name, identifiers, token = admin) => {
+  const importReport = async (name, identifiers, token = admin, job = "frontend/1") => {
     const res = await request("quality/security-reports", "POST", {
       name, format: "sarif",
       report: { version: "2.1.0", runs: [{
         tool: { driver: { name: "Example" } },
+        ...(job && { automationDetails: { id: job } }),
         results: identifiers.map(ruleId => ({ ruleId, level: "error", message: { text: secret } })),
       }] },
     }, token);
@@ -67,8 +68,10 @@ await withHostedAuth("test", async ({ prisma }) => {
   assert.deepEqual(first, { id: first.id, index: 0, status: "open", version: 1, assigneeId: editor.id });
   assert.deepEqual(await (await request(path, "GET", undefined, read)).json(), { defects: [first] });
 
-  const next = "security-defects/" + await importReport("Dependencies", ["S100", secret]);
+  const next = "security-defects/" + await importReport("Dependencies", ["S100", secret], admin, "frontend/2");
   assert.deepEqual(await (await request(next, "POST", { index: 1, assigneeId: owner.id })).json(), { ...first, index: 1 });
+  const moved = "security-defects/" + await importReport("Dependencies", [secret], admin, "backend/2");
+  assert.deepEqual(await (await request(moved)).json(), { defects: [] }, "a different job must not inherit the assignment");
   const other = "security-defects/" + await importReport("Other", [secret]);
   assert.deepEqual(await (await request(other)).json(), { defects: [] });
   const foreignReport = "security-defects/" + await importReport("Dependencies", [secret], foreign);
@@ -92,6 +95,13 @@ await withHostedAuth("test", async ({ prisma }) => {
   assert.equal(JSON.parse(records[0].data).externalWrite, false);
   assert(!JSON.stringify(records).includes(secret));
   assert.equal((await prisma.labRecord.findUniqueOrThrow({ where: { id: report } })).status, "failed");
+
+  // Reports with no stable job evidence can still be triaged individually.
+  const unscoped = async () => "security-defects/" + await importReport("Dependencies", [secret], admin, null);
+  const local = await unscoped();
+  assert.equal((await request(local, "POST", create)).status, 201);
+  assert.equal((await request(local, "POST", create)).status, 200);
+  assert.deepEqual(await (await request(await unscoped())).json(), { defects: [] });
 
   // Older summaries have no stable identifier and must not inherit other assignments.
   process.env.TESTIMPRINT_DEPLOYMENT_MODE = "self-hosted";

@@ -1,5 +1,5 @@
 import { assessmentProfiles, type AssessmentProfile } from "./security-assessment";
-import { createSecurityCollector } from "./security-policy";
+import { createSecurityCollector, RESPONSE_SCOPE_VERSION } from "./security-policy";
 
 const maxBytes = 32 * 1024 * 1024;
 const token = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/;
@@ -73,6 +73,7 @@ function newGroup() {
   return {
     web: collector("web"), api: collector("api"), sensitive: collector("sensitive"),
     documentScope: new Set<string>(), apiScope: new Set<string>(),
+    hasQuery: { document: false, api: false },
   };
 }
 
@@ -88,7 +89,7 @@ function groupResponses(entries: unknown[]) {
     if (response._error || response._failureText || status === 0 || status === -1) continue;
     if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) invalid();
     if (status < 200 || status >= 300 || response.redirectURL) continue;
-    const { url, method } = object(entry.request);
+    const { url, method, queryString } = object(entry.request);
     if (typeof url !== "string" || typeof method !== "string" || method.length > 64 || !token.test(method)) invalid();
     if (!/^https?:\/\//i.test(url)) {
       if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^https?:/i.test(url)) continue;
@@ -107,6 +108,10 @@ function groupResponses(entries: unknown[]) {
       groups.set(origin, group);
     }
     const scope = kind === "document" ? group.documentScope : group.apiScope;
+    // Some exporters redact the URL but keep separate query metadata.
+    if (parsed.search || (queryString !== undefined && (!Array.isArray(queryString) || queryString.length))) {
+      group.hasQuery[kind] = true;
+    }
     scope.add(JSON.stringify([kind, method, origin, pathname]));
     group.web.observe(kind, origin, headers);
     group.sensitive.observe(kind, origin, headers);
@@ -140,7 +145,9 @@ export function readHarCapture(text: string) {
       if (assessmentProfiles[profile].requiresDocument && !documents) throw new Error("Choose an origin with a page response for this profile.");
       if (profile === "api" && !apiResponses) throw new Error("Choose an origin with an API response for this profile.");
       const scope = profile === "api" ? [...group.apiScope] : [...group.apiScope, ...group.documentScope];
-      return { profile, scopeKey: await scopeDigest(scope), documents, apiResponses, checks };
+      const ambiguous = group.hasQuery.api || (profile !== "api" && group.hasQuery.document);
+      return { profile, scopeVersion: RESPONSE_SCOPE_VERSION, scopeKey: ambiguous ? null : await scopeDigest(scope),
+        documents, apiResponses, checks };
     },
   };
 }

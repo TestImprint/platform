@@ -903,7 +903,7 @@ For example, use a run ID from `GET /api/quality/security-runs` with `eligible: 
 {"name":"Checkout staging","format":"run-checks","report":{"runId":"run_id"}}
 ```
 
-Response assessments require 1–20,000 responses. For HAR, send one row per profile check with `id`, `passed`, `failed` and `unavailable`. Counts must cover exactly the applicable responses, with zero unavailable. The browser computes `scopeKey` as a 64-character lowercase hex digest of the selected request scope. The server validates the submitted counts and computes the decision without contacting the site. The raw capture stays in the browser.
+Response assessments require 1–20,000 responses. For HAR, send one row per profile check with `id`, `passed`, `failed` and `unavailable`. Counts must cover exactly the applicable responses, with zero unavailable. The browser sends `scopeVersion: 2` and a `scopeKey` containing a 64-character lowercase hex digest of the selected request scope. If any selected request includes query parameters, send `null` for `scopeKey`. Summaries without a scope version or digest still receive a threshold decision but cannot establish a comparison. The server validates the submitted counts without contacting the site. The raw capture stays in the browser.
 
 Imported files must fit within 4 MiB. The encoded JSON request limit is 4 MiB plus 4 KiB, including escaped XML and metadata. A successful submission returns `201` even when the threshold fails. Use `status` (`passed`, `failed` or `reported`), `threshold` and `blocking` to decide how CI proceeds. Each summary keeps its original decision and severity counts. The server retains up to 100 redacted finding labels. `truncated` indicates that additional findings contributed to the totals.
 

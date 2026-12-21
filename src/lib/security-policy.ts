@@ -15,12 +15,15 @@ export const DEFAULT_SECURITY_CHECKS: SecurityCheck[] = ["https", "nosniff", "cs
 export const SECURITY_MODES = ["off", "report", "enforce"] as const;
 export const VULNERABILITY_THRESHOLDS = ["report", "critical", "high", "moderate", "low"] as const;
 export type VulnerabilityThreshold = typeof VULNERABILITY_THRESHOLDS[number];
+// Earlier observations omitted query variants and cannot prove equal coverage.
+export const RESPONSE_SCOPE_VERSION = 2;
 export type SecurityReport = {
   mode: Exclude<SecurityMode, "off">;
   status: "passed" | "failed" | "unavailable";
   documents: number;
   apiResponses: number;
   observedScope?: string;
+  scopeVersion?: typeof RESPONSE_SCOPE_VERSION;
   checks: { id: SecurityCheck; passed: number; failed: number; unavailable: number }[];
 };
 type Policy = { securityMode?: string; securityChecks?: string | readonly string[] };
@@ -137,7 +140,7 @@ function count(value: unknown): value is number {
 // copying any unsupported fields from a private connector into run evidence.
 export function readSecurityReport(value: unknown): SecurityReport | null {
   if (!value || typeof value !== "object") return null;
-  const { mode, documents, apiResponses, checks, observedScope } = value as Partial<SecurityReport>;
+  const { mode, documents, apiResponses, checks, observedScope, scopeVersion } = value as Partial<SecurityReport>;
   if ((mode !== "report" && mode !== "enforce") || !count(documents) || !count(apiResponses) ||
       !Array.isArray(checks) || !checks.length || checks.length > SECURITY_CHECKS.length) return null;
   const rows: SecurityReport["checks"] = [];
@@ -149,7 +152,8 @@ export function readSecurityReport(value: unknown): SecurityReport | null {
     rows.push({ id, passed, failed, unavailable });
   }
   return { mode, documents, apiResponses, checks: rows, status: outcome(rows),
-    ...(typeof observedScope === "string" && /^[0-9a-f]{64}$/.test(observedScope) && { observedScope }) };
+    ...(scopeVersion === RESPONSE_SCOPE_VERSION && typeof observedScope === "string" &&
+      /^[0-9a-f]{64}$/.test(observedScope) && { observedScope, scopeVersion }) };
 }
 
 export function securityForPolicy(policy: Policy, value: unknown): SecurityReport | undefined {

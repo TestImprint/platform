@@ -86,19 +86,23 @@ import { collectHttpMetrics, prometheusMetrics, readiness } from "./observabilit
 const MAX_API_BODY_BYTES = 40 * 1024 * 1024;
 
 function htmlContentSecurityPolicy(requestUrl: string): string {
-  let publicUrl: URL;
-  try { publicUrl = new URL(process.env.PUBLIC_APP_URL || requestUrl); }
-  catch { publicUrl = new URL(requestUrl); }
-  if (!["http:", "https:"].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password) {
-    publicUrl = new URL(requestUrl);
+  // Some browsers need an explicit WebSocket source even for the page's own host.
+  const connections = new Set(["'self'"]);
+  for (const value of [requestUrl, process.env.PUBLIC_APP_URL]) {
+    if (!value) continue;
+    let url: URL;
+    try { url = new URL(value); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+    // Only literal hosts belong in this directive, never wildcard sources.
+    if (!/^(?:[\w.-]+|\[[a-f0-9:]+\])$/i.test(url.hostname)) continue;
+    connections.add(`${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}`);
   }
-  const websocket = `${publicUrl.protocol === "https:" ? "wss:" : "ws:"}//${publicUrl.host}`;
   return [
     "default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'",
     "frame-ancestors 'self'", "frame-src 'self' blob:", "script-src 'self'",
     "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
     "font-src 'self' https://fonts.gstatic.com data:", "img-src 'self' data: blob:",
-    "media-src 'self' blob:", `connect-src 'self' ${websocket}`,
+    "media-src 'self' blob:", `connect-src ${[...connections].join(" ")}`,
   ].join("; ");
 }
 

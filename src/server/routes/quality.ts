@@ -9,10 +9,10 @@ import { HTTPException } from "hono/http-exception";
 import { createLabRecord } from "../lab-records";
 import {
   isSecurityCheck, readSecurityReport, resolveSecurityChecks, securityForPolicy, SECURITY_CHECKS, SECURITY_MODES,
-  VULNERABILITY_THRESHOLDS, type SecurityCheck, type VulnerabilityThreshold,
+  RESPONSE_SCOPE_VERSION, VULNERABILITY_THRESHOLDS, type SecurityCheck, type VulnerabilityThreshold,
 } from "../../lib/security-policy";
 import { parseSecurityReport, type SecurityReportSummary } from "../../lib/security-reports";
-import { SARIF_PARSER_VERSION } from "../../lib/security-formats";
+import { SARIF_PARSER_VERSION, SARIF_SCOPE_VERSION } from "../../lib/security-formats";
 import { summarizeAssessment } from "../../lib/security-assessment-report";
 import { requireWorkspacePermission } from "../authorization";
 import { prisma } from "../db";
@@ -241,7 +241,8 @@ const reportInput = z.discriminatedUnion("format", [
   reportMetadata.extend({ format: z.literal("nessus"), report: z.string().min(1) }),
   reportMetadata.extend({ format: z.literal("har"), report: z.object({
     profile: z.enum(["web", "api", "sensitive"]),
-    scopeKey: z.string().regex(/^[a-f0-9]{64}$/),
+    scopeKey: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+    scopeVersion: z.literal(RESPONSE_SCOPE_VERSION).optional(),
     documents: z.number().int().min(0).max(20_000),
     apiResponses: z.number().int().min(0).max(20_000),
     checks: z.array(z.object({
@@ -285,8 +286,9 @@ qualityRoutes.get("/security-reports", requireAuth, async c => {
   c.header("Cache-Control", "private, no-store");
   return c.json({ threshold, reports: rows.map(({ data, ...row }) => {
     const summary = JSON.parse(data) as SecurityReportSummary;
-    if ((summary.format === "run-checks" && summary.runScopeVersion !== 1) ||
-        (summary.format === "sarif" && (summary.sarifParserVersion !== SARIF_PARSER_VERSION || summary.sarifScopeVersion !== 1))) {
+    if ((summary.format === "run-checks" && summary.runScopeVersion !== RESPONSE_SCOPE_VERSION) ||
+        (summary.format === "har" && summary.harScopeVersion !== RESPONSE_SCOPE_VERSION) ||
+        (summary.format === "sarif" && (summary.sarifParserVersion !== SARIF_PARSER_VERSION || summary.sarifScopeVersion !== SARIF_SCOPE_VERSION))) {
       delete summary.coverageKey;
     }
     return { ...summary, ...row };
@@ -296,24 +298,27 @@ qualityRoutes.get("/security-reports", requireAuth, async c => {
 qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission("runs:execute"), async c => {
   const workspaceId = c.get("workspaceId");
   const input = await readJsonWithSchema(c, reportInput);
+  if (input.format === "run-checks" && input.commitSha !== undefined) {
+    throw new HTTPException(400, { message: "Omit commitSha for run-checks. The commit comes from the recorded run." });
+  }
+  // Keep database errors out of the parser's invalid-input response.
+  const run = input.format === "run-checks" ? await prisma.run.findFirst({
+    where: { id: input.report.runId, workspaceId, qualityFinalizedAt: { not: null }, status: "passed",
+      importedReportId: null, externalTestId: null, mobileTarget: null },
+    select: { flowId: true, targetUrl: true, metrics: true, executionDefinition: true, commitSha: true },
+  }) : null;
+  // Raw package, driver and host names stay in memory only. Key rotation
+  // starts a new comparison series.
+  const key = createHmac("sha256", getAuthSecret()).update("security-reports/v1/" + workspaceId).digest();
+  const identify = (...parts: string[]) => createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex");
   let summary: SecurityReportSummary;
   let commitSha = input.commitSha?.toLowerCase() ?? null;
   try {
-    // Raw package, driver and host names stay in memory only. Key rotation
-    // starts a new comparison series.
-    const key = createHmac("sha256", getAuthSecret()).update("security-reports/v1/" + workspaceId).digest();
-    const identify = (...parts: string[]) => createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex");
     if (input.format === "har") {
-      const { profile, scopeKey, ...checks } = input.report;
-      summary = summarizeAssessment("har", { ...checks, mode: "report" }, profile, scopeKey, identify);
+      const { profile, scopeKey, scopeVersion, ...checks } = input.report;
+      summary = summarizeAssessment("har", { ...checks, mode: "report" }, profile,
+        scopeVersion === RESPONSE_SCOPE_VERSION ? scopeKey : null, identify);
     } else if (input.format === "run-checks") {
-      if (input.commitSha !== undefined) throw new Error("Run commit is set by the recorded run.");
-      const run = await prisma.run.findFirst({
-        where: { id: input.report.runId, workspaceId, qualityFinalizedAt: { not: null }, status: "passed",
-          importedReportId: null, externalTestId: null, mobileTarget: null },
-        select: { flowId: true, definitionRevisionId: true, targetUrl: true, metrics: true,
-          executionDefinition: true, commitSha: true },
-      });
       if (!run) throw new Error("Completed run unavailable.");
       const definition = safeJson<{
         qualityPolicy?: { securityMode?: string; securityChecks?: string };
@@ -329,7 +334,7 @@ qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission(
       }
       if (!/^https?:\/\//i.test(run.targetUrl)) throw new Error("Run has no HTTP target.");
       const target = new URL(run.targetUrl);
-      const scopeKey = identify("run-scope-v2", run.flowId, flowHash,
+      const scopeKey = target.search ? null : identify("run-scope-v2", run.flowId, flowHash,
         target.origin, target.pathname);
       summary = summarizeAssessment("run-checks", security, "run", scopeKey, identify);
       commitSha = run.commitSha?.toLowerCase() ?? null;
