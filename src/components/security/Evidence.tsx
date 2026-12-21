@@ -2,8 +2,8 @@ import { SECURITY_CHECKS } from "@/lib/security-policy";
 import { reportFormatNames } from "@/lib/security-formats";
 import { evidenceSnapshot, evidenceCsv, type ImportedReport, type RunEvidence } from "@/lib/security-center";
 
-export default function Evidence({ workspaceId, runs, current, base }: {
-  workspaceId: string; runs: RunEvidence[]; current?: ImportedReport; base?: ImportedReport;
+export default function Evidence({ workspaceId, runs, current, base, refreshing }: {
+  workspaceId: string; runs: RunEvidence[]; current?: ImportedReport; base?: ImportedReport; refreshing: boolean;
 }) {
   const snapshot = evidenceSnapshot(workspaceId, runs, current, base);
   function download(format: "json" | "csv") {
@@ -20,7 +20,7 @@ export default function Evidence({ workspaceId, runs, current, base }: {
       <div><h2>Security evidence</h2><p>Export the selected report, comparison and recent workspace checks for review.</p></div>
       <div className="sc-actions">
         {(["csv", "json"] as const).map(format => <button key={format} className="sc-button"
-          disabled={!current && !runs.length} onClick={() => download(format)}>Export {format.toUpperCase()}</button>)}
+          disabled={refreshing || (!current && !runs.length)} onClick={() => download(format)}>Export {format.toUpperCase()}</button>)}
       </div>
     </div>
     <div className="sc-snapshot">

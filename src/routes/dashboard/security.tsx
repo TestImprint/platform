@@ -4,9 +4,12 @@ import RouteLoader from "@/components/RouteLoader";
 
 const SecurityCenter = lazy(() => import("@/components/security/SecurityCenter"));
 
+const isReportId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,160}$/.test(id);
+
 export const Route = createFileRoute("/dashboard/security")({
-  validateSearch: (search: Record<string, unknown>): { report?: string; finding?: number } => ({
-    ...(typeof search.report === "string" && /^[\w-]{1,160}$/.test(search.report) ? { report: search.report } : {}),
+  validateSearch: (search: Record<string, unknown>): { report?: string; baseline?: string; finding?: number } => ({
+    ...(isReportId(search.report) ? { report: search.report } : {}),
+    ...(isReportId(search.report) && isReportId(search.baseline) ? { baseline: search.baseline } : {}),
     ...((typeof search.finding === "number" || typeof search.finding === "string") &&
       /^(0|[1-9]\d?)$/.test(String(search.finding)) ? { finding: Number(search.finding) } : {}),
   }),
@@ -14,6 +17,8 @@ export const Route = createFileRoute("/dashboard/security")({
 });
 
 function SecurityPage() {
-  const { report, finding } = Route.useSearch();
-  return <Suspense fallback={<RouteLoader />}><SecurityCenter reportId={report} linkedIndex={report ? finding : undefined} /></Suspense>;
+  const { report, baseline, finding } = Route.useSearch();
+  return <Suspense fallback={<RouteLoader />}>
+    <SecurityCenter reportId={report} baselineId={baseline} linkedIndex={report ? finding : undefined} />
+  </Suspense>;
 }

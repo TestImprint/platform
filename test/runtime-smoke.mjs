@@ -19,6 +19,8 @@ const env = {
   ARTIFACT_STORAGE_PROVIDER: "local",
   REDIS_URL: "",
   NODE_ENV: "production",
+  TESTIMPRINT_DEPLOYMENT_MODE: "self-hosted",
+  RUN_QUEUE_WORKER_DISABLED: "0",
   RUN_WORKER_CONCURRENCY: "1",
   RUN_WORKER_DRAIN_MS: "10000",
   TESTIMPRINT_RESTORE_MODE: "0",
@@ -91,6 +93,8 @@ try {
     assert(response.ok, `${route}: ${response.status} ${JSON.stringify(json)}`);
     return json;
   };
+  const workerEnabled = async () => (await request("/api/platform-workbench/health", undefined, "GET")).workerEnabled;
+  assert.equal(await workerEnabled(), true, "Normal startup should report an enabled queue worker");
   const step = (id, action, selector, value, extra = {}) => ({ id, action, selector, value, tag_name: "", timestamp: Date.now(), url: fixtureUrl, source: "test", ...extra });
   const flow = await request("/api/flows", {
     name: "Runtime smoke", source: "test",
@@ -248,11 +252,12 @@ try {
       try { return (await fetch(env.PUBLIC_APP_URL + "/readyz")).ok; } catch { return false; }
     }, "restore readiness", 45_000, restore);
     await waitFor(() => logs.includes("Restore rehearsal mode active"), "restore mode confirmation", 5_000, restore);
+    assert.equal(await workerEnabled(), false, "Restore mode should report a disabled queue worker");
     restore.kill("SIGTERM");
     assert.equal(await Promise.race([exited, new Promise((_, reject) =>
       setTimeout(() => reject(new Error("Restore shutdown timed out")), 15_000).unref())]), 0, logs);
     assert.deepEqual(await snapshot(), before);
-    console.log("Restore rehearsal preserved overdue schedules and queued work.");
+    console.log("Worker status matched both starts. Restore rehearsal preserved overdue schedules and queued work.");
   } finally {
     if (restore.exitCode === null) { restore.kill("SIGKILL"); await exited; }
   }

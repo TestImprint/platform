@@ -81,6 +81,10 @@ function pollQueue(): Promise<void> {
   return pollInFlight;
 }
 
+export function isRunQueueWorkerEnabled(): boolean {
+  return accepting;
+}
+
 export function startRunQueueWorker(): Promise<void> | undefined {
   if (isHosted() || process.env.RUN_QUEUE_WORKER_DISABLED === "1" || pollTimer) return;
   accepting = true;

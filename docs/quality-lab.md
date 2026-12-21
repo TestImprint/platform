@@ -106,7 +106,9 @@ Review **Check preview**, enter an **Assessment name** and select **Run assessme
 
 ### Review changes
 
-In **Findings**, choose a report and an earlier baseline under **Compare with**. Choosing a baseline keeps both reports selected during refreshes, even if one leaves the latest 20 imports. If the baseline becomes unavailable, retry the lookup or choose another comparison before exporting evidence.
+In **Findings**, choose a report and an earlier baseline under **Compare with**. The page URL saves both selections. Reloading or reopening that link restores the same comparison, even if the reports leave the latest 20 imports. Automatic refreshes keep your filters and unfinished assignment open while the comparison loads. Selecting another report clears the previous baseline selection.
+
+Exports pause while the dashboard refreshes the reports. If the baseline becomes unavailable, retry the lookup or choose another comparison before exporting evidence.
 
 Use the same name and format across builds of one project and branch. For example, keep `Checkout main dependencies` separate from `Payments main dependencies`. Select a bar in the severity chart to review that build. The notification bell links to recent reports that failed their threshold.
 

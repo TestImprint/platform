@@ -278,7 +278,7 @@ await withHostedAuth("production", async ({ prisma }) => {
     async function addBuild(n) {
       const response = await page.request.post(endpoint, { data: {
         format: "npm-audit", name: "Build history", commitSha: n.toString(16).padStart(8, "0"),
-        report: fixture(n === 1 ? { example: "high" } : {}),
+        report: fixture(n === 1 ? { widget: "high", example: "high" } : { widget: "high" }),
       } });
       expect(response.status()).toBe(201);
       ids[n] = (await response.json()).id;
@@ -291,9 +291,31 @@ await withHostedAuth("production", async ({ prisma }) => {
     await expect(baseline).toHaveValue(ids[19]);
     await baseline.selectOption(ids[1]);
     await expect(button(/^Resolved 1$/i)).toBeVisible();
+    const filter = main.getByLabel("Filter findings");
+    await filter.fill("widget");
+    await button("Create defect").click();
+    const assignee = dialog.getByLabel("Assignee");
+    await assignee.selectOption(owner.id);
     await addBuild(21);
     const baselineUrl = endpoint + "?report=" + ids[1];
-    await Promise.all([page.waitForResponse(baselineUrl), page.clock.fastForward(31_000)]);
+    const release = Promise.withResolvers();
+    await page.route(baselineUrl, async route => {
+      await release.promise;
+      await route.continue();
+    });
+    try {
+      await Promise.all([page.waitForRequest(baselineUrl), page.clock.fastForward(31_000)]);
+      await expect(assignee).toHaveValue(owner.id);
+    } finally {
+      release.resolve();
+    }
+    await expect(reportPicker.getByRole("option")).toHaveCount(21);
+    await expect(assignee).toHaveValue(owner.id);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(filter).toHaveValue("widget");
+    await page.unroute(baselineUrl);
+    // A full reload has no in-memory selection or cached reports to fall back on.
+    await page.reload();
     await expect(reportPicker).toHaveValue(ids[20]);
     await expect(baseline).toHaveValue(ids[1]);
     await expect(button(/^Resolved 1$/i)).toBeVisible();
@@ -301,21 +323,45 @@ await withHostedAuth("production", async ({ prisma }) => {
     const evidence = JSON.parse(await downloadEvidence("json"));
     expect(evidence.report.id).toBe(ids[20]);
     expect(evidence.baseline.id).toBe(ids[1]);
-    expect(evidence.findings.map(f => f.change)).toEqual(["resolved"]);
+    expect(evidence.findings.map(f => f.change)).toEqual(["recurring", "resolved"]);
     const csv = await downloadEvidence("csv");
     expect(csv).toContain('"Report","' + ids[20] + '"');
     expect(csv).toContain('"Baseline","' + ids[1] + '"');
 
-    // A failed refresh must also hide cached exports until the selection changes.
-    await page.route(baselineUrl, route => route.fulfill({ status: 404, json: { error: "Unavailable" } }));
-    await page.clock.fastForward(31_000);
+    // A pending refresh pauses downloads. A failed one must hide cached exports.
+    const failLookup = Promise.withResolvers();
+    await page.route(baselineUrl, async route => {
+      await failLookup.promise;
+      await route.fulfill({ status: 404, json: { error: "Unavailable" } });
+    });
+    try {
+      await Promise.all([page.waitForRequest(baselineUrl), page.clock.fastForward(31_000)]);
+      await expect(button("Export JSON")).toBeDisabled();
+      await expect(button("Export CSV")).toBeDisabled();
+    } finally {
+      failLookup.resolve();
+    }
     await expect(main.getByText(/The selected baseline is unavailable/)).toBeVisible();
     await expect(button(/^Export (CSV|JSON)$/)).toHaveCount(0);
     await button("Findings").click();
     await expect(baseline).toHaveValue("");
     await reportPicker.selectOption(ids[21]);
     await expect(baseline).toHaveValue(ids[20]);
+    expect(new URL(page.url()).searchParams.has("baseline")).toBe(false);
     await page.unroute(baselineUrl);
+
+    // Both reports can age out. A bookmarked comparison must keep their order.
+    await addBuild(22);
+    await page.goto(origin + "/dashboard/security?report=" + ids[2] + "&baseline=" + ids[1]);
+    await expect(reportPicker).toHaveValue(ids[2]);
+    await expect(baseline).toHaveValue(ids[1]);
+    await expect(button(/^Resolved 1$/i)).toBeVisible();
+    await page.goto(origin + "/dashboard/security?report=" + ids[1] + "&baseline=" + ids[2]);
+    await expect(main.getByText(/The selected baseline is unavailable/)).toBeVisible();
+    await button("Reset comparison").click();
+    await expect(reportPicker).toHaveValue(ids[1]);
+    await expect(main.getByText(/The selected baseline is unavailable/)).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.has("baseline")).toBe(false);
 
     // The latest incomplete report must not hide an older usable baseline or imply a drop in findings.
     const summary = {

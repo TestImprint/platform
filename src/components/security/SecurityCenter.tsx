@@ -27,6 +27,27 @@ function fetchReports(workspaceId: string, signal: AbortSignal, id?: string) {
   });
 }
 
+// Publish the refreshed pair together. While the baseline lookup is in flight
+// the current findings, their filters and any open assignment stay mounted.
+async function fetchHistory(workspaceId: string, signal: AbortSignal, reportId?: string, baselineId?: string) {
+  const history = await fetchReports(workspaceId, signal, reportId);
+  if (!baselineId || history.reports.some(r => r.id === baselineId)) return history;
+  const current = history.reports.find(r => r.id === reportId);
+  if (!current) return history;
+  try {
+    const pinned = await fetchReports(workspaceId, signal, baselineId);
+    const base = pinned.reports.find(r => r.id === baselineId);
+    // When both IDs are outside the latest 20, check the server's date/ID order.
+    if (base && (base.createdAt < current.createdAt || (base.createdAt === current.createdAt && base.id < current.id))) {
+      return { ...history, reports: [...history.reports, base] };
+    }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // Keep the report picker available. The missing selection blocks exports.
+  }
+  return history;
+}
+
 function PolicyEditor({ workspaceId, canManage, reports }: { workspaceId: string; canManage: boolean; reports: ReportList }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<QualityPolicy>();
@@ -64,29 +85,27 @@ function PolicyEditor({ workspaceId, canManage, reports }: { workspaceId: string
   </div>;
 }
 
-export default function SecurityCenter({ reportId, linkedIndex }: { reportId?: string; linkedIndex?: number }) {
+type ReportSelection = { reportId?: string; baselineId?: string; linkedIndex?: number };
+
+export default function SecurityCenter({ reportId, baselineId, linkedIndex }: ReportSelection) {
   const { user } = useAuth();
   const workspace = user?.activeWorkspace;
   if (!workspace) return null;
-  return <WorkspaceSecurity key={workspace.id + ":" + (reportId ?? "") + ":" + linkedIndex} linkedIndex={linkedIndex} reportId={reportId} workspaceId={workspace.id}
+  return <WorkspaceSecurity key={workspace.id + ":" + (reportId ?? "") + ":" + linkedIndex}
+    linkedIndex={linkedIndex} reportId={reportId} baselineId={baselineId} workspaceId={workspace.id}
     canImport={can(workspace, "runs:execute")} canManage={can(workspace, "quality:manage")} hosted={!!user?.hosted} />;
 }
 
-function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linkedIndex, hosted }: {
-  linkedIndex?: number;
-  workspaceId: string; reportId?: string; canImport: boolean; canManage: boolean; hosted: boolean;
+function WorkspaceSecurity({ workspaceId, reportId, baselineId, canImport, canManage, linkedIndex, hosted }: ReportSelection & {
+  workspaceId: string; canImport: boolean; canManage: boolean; hosted: boolean;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("Findings");
-  // An explicit comparison pins both reports, even on the default latest-report view.
-  const [selection, setSelection] = useState<{ reportId: string; baselineId: string }>();
-  const currentId = selection?.reportId ?? reportId;
-  const baselineId = selection?.baselineId;
   const reports = useQuery({
-    queryKey: ["quality", "security-reports", workspaceId, currentId ?? "recent"],
-    queryFn: ({ signal }) => fetchReports(workspaceId, signal, currentId),
-    refetchInterval: 30_000, retry: false,
+    queryKey: ["quality", "security-reports", workspaceId, reportId, baselineId],
+    queryFn: ({ signal }) => fetchHistory(workspaceId, signal, reportId, baselineId),
+    staleTime: 0, refetchInterval: 30_000, retry: false,
   });
   const runs = useQuery({
     queryKey: ["quality", "security-runs", workspaceId],
@@ -95,26 +114,18 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
     }),
     refetchInterval: 30_000, retry: false,
   });
-  const recent = reports.data?.reports ?? [];
-  const current = currentId ? recent.find(r => r.id === currentId) : recent[0];
-  const outsideHistory = !!current && !!baselineId && !recent.some(r => r.id === baselineId);
-  const baseline = useQuery({
-    queryKey: ["quality", "security-reports", workspaceId, "baseline", baselineId],
-    queryFn: ({ signal }) => fetchReports(workspaceId, signal, baselineId),
-    enabled: outsideHistory && !reports.error,
-    refetchInterval: 30_000, retry: false,
-  });
-  // The pinned endpoint also returns recent rows. Only add the exact requested ID.
-  const pinned = outsideHistory && !baseline.error && baseline.data?.reports.find(r => r.id === baselineId);
-  const history = pinned ? [...recent, pinned] : recent;
+  const history = reports.data?.reports ?? [];
+  const current = reportId ? history.find(r => r.id === reportId) : history[0];
   const series = current && complete(current) ? history.filter(r =>
     sameSeries(current, r) && r.coverageKey === current.coverageKey && complete(r)) : [];
   const older = current ? series.slice(series.indexOf(current) + 1) : [];
   const base = baselineId ? older.find(r => r.id === baselineId) : older[0];
   const missingBaseline = !!baselineId && !base;
-  const loadingBaseline = outsideHistory && baseline.isPending;
   const comparison = current && compareReports(current, base);
   const select = (id?: string) => navigate({ to: "/dashboard/security", search: id ? { report: id } : {} });
+  const compare = (report: string, baseline?: string) => navigate({
+    to: "/dashboard/security", search: { report, baseline, finding: linkedIndex },
+  });
   const importButton = canImport && <button className="sc-button sc-primary" onClick={() => setTab("Import")}>
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
     Import report
@@ -141,14 +152,14 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
     </nav>
     {reports.error && <div className="sc-panel sc-pad" role="alert">{reports.error.message}
       <button className="sc-link ml-3" onClick={() => void reports.refetch()}>Retry</button>
-      {currentId && <button className="sc-link ml-3" onClick={() => reportId ? void select() : setSelection(undefined)}>Recent reports</button>}</div>}
+      {reportId && <button className="sc-link ml-3" onClick={() => void select()}>Recent reports</button>}</div>}
     {reports.isPending && <p role="status">Loading security reports…</p>}
     {(tab === "Findings" || tab === "Evidence") && current && !reports.error && missingBaseline && (
-      loadingBaseline ? <p role="status">Loading selected baseline…</p> :
+      reports.isFetching ? <p role="status">Loading selected baseline…</p> :
         <div className="sc-panel sc-pad" role="alert">
           The selected baseline is unavailable. Choose another comparison before exporting evidence.
-          {outsideHistory && <button className="sc-link ml-3" onClick={() => void baseline.refetch()}>Retry</button>}
-          <button className="sc-link ml-3" onClick={() => setSelection(undefined)}>Reset comparison</button>
+          <button className="sc-link ml-3" onClick={() => void reports.refetch()}>Retry</button>
+          <button className="sc-link ml-3" onClick={() => void compare(current.id)}>Reset comparison</button>
         </div>
     )}
     {tab === "Assessment" && canImport && reports.data && <NewAssessment
@@ -194,8 +205,8 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
         </label>
         <label>Compare with
           <select disabled={!older.length} value={base?.id ?? ""}
-            onChange={e => setSelection({ reportId: current.id, baselineId: e.target.value })}>
-            {!base && <option disabled value="">{loadingBaseline ? "Loading baseline…" : missingBaseline ? "Baseline unavailable" : "No earlier report"}</option>}
+            onChange={e => void compare(current.id, e.target.value)}>
+            {!base && <option disabled value="">{missingBaseline ? "Baseline unavailable" : "No earlier report"}</option>}
             {older.map(r => <option key={r.id} value={r.id}>{shortLabel(r)}</option>)}
           </select>
         </label>
@@ -225,6 +236,7 @@ function WorkspaceSecurity({ workspaceId, reportId, canImport, canManage, linked
     {tab === "Policy" && reports.data && <PolicyEditor workspaceId={workspaceId} reports={reports.data} canManage={canManage} />}
     {tab === "Evidence" && (runs.error || reports.error ? <p role="alert">Evidence could not be refreshed.
       <button className="sc-link ml-2" onClick={() => { void runs.refetch(); void reports.refetch(); }}>Retry</button></p>
-      : !missingBaseline && runs.data && reports.data && <Evidence workspaceId={workspaceId} current={current} base={base} runs={runs.data.runs} />)}
+      : !missingBaseline && runs.data && reports.data && <Evidence workspaceId={workspaceId} current={current} base={base}
+        refreshing={reports.isFetching} runs={runs.data.runs} />)}
   </div>;
 }
