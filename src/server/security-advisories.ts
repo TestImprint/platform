@@ -48,7 +48,7 @@ export type SecurityAdvisoryResult = {
 type CacheEntry = { until: number; result: SecurityAdvisoryResult };
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<SecurityAdvisoryResult>>();
-let requestTimes: number[] = [];
+let recentRequests: { workspaceId: string; time: number }[] = [];
 
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -157,17 +157,20 @@ function unavailable(cves: string[], message: string, status: SecurityAdvisoryRe
   return { status, source: SOURCE, cves, cvesTruncated: false, advisories: [], message };
 }
 
-async function queryNvd(cves: string[]): Promise<SecurityAdvisoryResult> {
+// Reserve at most half the active process budget for any one workspace.
+// One bounded window avoids retaining idle workspaces in separate buckets.
+function reserveRequest(workspaceId: string, globalLimit: number): number | undefined {
   const now = Date.now();
-  requestTimes = requestTimes.filter(at => at > now - WINDOW_MS);
-  const apiKey = process.env.NVD_API_KEY;
-  const validApiKey = apiKey && apiKey.length <= 256 && !/[\r\n]/.test(apiKey) ? apiKey : undefined;
-  const limit = validApiKey ? 40 : 4;
-  if (requestTimes.length >= limit) return {
-    ...unavailable(cves, "NVD request limit reached. Try again shortly.", "rate_limited"),
-    retryAfterSeconds: Math.max(1, Math.ceil((requestTimes[0] + WINDOW_MS - now) / 1000)),
-  };
-  requestTimes.push(now);
+  const workspaceLimit = globalLimit / 2;
+  recentRequests = recentRequests.filter(request => request.time > now - WINDOW_MS);
+  const local = recentRequests.filter(request => request.workspaceId === workspaceId);
+  // Count backwards in case the configured limit dropped during this window.
+  const blockedAt = Math.max(recentRequests.at(-globalLimit)?.time ?? -Infinity, local.at(-workspaceLimit)?.time ?? -Infinity);
+  if (blockedAt > now - WINDOW_MS) return Math.ceil((blockedAt + WINDOW_MS - now) / 1000);
+  recentRequests.push({ workspaceId, time: now });
+}
+
+async function queryNvd(cves: string[], validApiKey?: string): Promise<SecurityAdvisoryResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref();
@@ -207,19 +210,26 @@ async function queryNvd(cves: string[]): Promise<SecurityAdvisoryResult> {
   }
 }
 
-async function cachedNvd(cves: string[]): Promise<SecurityAdvisoryResult> {
+async function cachedNvd(workspaceId: string, cves: string[]): Promise<SecurityAdvisoryResult> {
   const key = cves.join(",");
   const cached = cache.get(key);
   if (cached && cached.until > Date.now()) return cached.result;
   if (cached) cache.delete(key);
   const pending = inFlight.get(key);
   if (pending) return pending;
-  const request = queryNvd(cves);
+  // A local denial must never enter the shared cache or in-flight map.
+  const apiKey = process.env.NVD_API_KEY;
+  const validApiKey = apiKey && apiKey.length <= 256 && !/[\r\n]/.test(apiKey) ? apiKey : undefined;
+  const retryAfterSeconds = reserveRequest(workspaceId, validApiKey ? 40 : 4);
+  if (retryAfterSeconds !== undefined) return {
+    ...unavailable(cves, "NVD request limit reached. Try again shortly.", "rate_limited"), retryAfterSeconds,
+  };
+  const request = queryNvd(cves, validApiKey);
   inFlight.set(key, request);
   try {
     const result = await request;
     const ttl = result.status === "available" ? CACHE_TTL_MS
-      : result.status === "rate_limited" ? Math.min(FAILURE_TTL_MS, (result.retryAfterSeconds || 10) * 1000)
+      : result.status === "rate_limited" ? 10_000
       : FAILURE_TTL_MS;
     cache.set(key, { until: Date.now() + ttl, result });
     while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
@@ -258,6 +268,6 @@ export async function getSecurityAdvisories(workspaceId: string, reportId: strin
   const cves = [...new Set(rawCves)].sort();
   if (!cves.length) return { status: "no_cves", source: SOURCE, cves, cvesTruncated: false,
     advisories: [], message: "This finding has no exact CVE IDs to look up." };
-  const result = await cachedNvd(cves);
+  const result = await cachedNvd(workspaceId, cves);
   return { ...result, cvesTruncated: finding.cvesTruncated === true };
 }

@@ -1,5 +1,5 @@
 import { assessmentProfiles, assessmentRuleId, assessmentRules, type AssessmentProfile } from "./security-assessment";
-import { readSecurityReport, RESPONSE_SCOPE_VERSION, SECURITY_CHECKS, type SecurityCheck } from "./security-policy";
+import { HAR_SCOPE_VERSION, readSecurityReport, RESPONSE_SCOPE_VERSION, SECURITY_CHECKS, type SecurityCheck } from "./security-policy";
 import type { SecurityReportSummary } from "./security-reports";
 
 export function summarizeAssessment(
@@ -36,7 +36,8 @@ export function summarizeAssessment(
   const checkIds = report.checks.map(row => row.id).sort();
   let coverageKey: string | undefined;
   if (scopeKey && format === "har") {
-    coverageKey = identify("coverage-v2", format, profile, scopeKey, ...checkIds);
+    coverageKey = identify("coverage-v3", format, profile, scopeKey,
+      String(report.documents), String(report.apiResponses), ...checkIds);
   } else if (scopeKey && report.observedScope) {
     coverageKey = identify("run-coverage-v2", scopeKey, report.observedScope,
       String(report.documents), String(report.apiResponses), ...checkIds);
@@ -56,7 +57,7 @@ export function summarizeAssessment(
   return {
     format, total: findings.length, counts, findings, truncated: false, coverageKey,
     ...(format === "run-checks" && coverageKey ? { runScopeVersion: RESPONSE_SCOPE_VERSION } : {}),
-    ...(format === "har" && coverageKey ? { harScopeVersion: RESPONSE_SCOPE_VERSION } : {}),
+    ...(format === "har" && coverageKey ? { harScopeVersion: HAR_SCOPE_VERSION } : {}),
     assessment: {
       profile, documents: report.documents, apiResponses: report.apiResponses,
       checkedRules: applicable.length, passedRules: applicable.length - findings.length,

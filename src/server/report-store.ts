@@ -60,6 +60,9 @@ async function persistReport<T>(write: (tx: Prisma.TransactionClient) => Promise
       where: { workerLeaseExpiresAt: { gt: now }, qualityFinalizedAt: null }, select: { id: true },
     }) ?? await tx.deviceSession.findFirst({
       where: { status: "active", expiresAt: { gt: now } }, select: { id: true },
+    }) ?? await tx.runDataLease.findFirst({
+      // Cleanup must record its outcome even after the run and device leases end.
+      where: { status: "cleaning", cleanupClaimExpiresAt: { gt: now } }, select: { id: true },
     });
     if (!leased) return { result: await write(tx) };
     // Prisma sets the timeout before BEGIN. Release the reservation without

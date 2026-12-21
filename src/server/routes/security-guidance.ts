@@ -32,6 +32,7 @@ const summary = z.object({
 });
 
 const local = {
+  network: "Review the approved target’s open ports and TLS configuration with the service owner. Restrict unnecessary access and correct any certificate or protocol settings that conflict with policy. Verify the change with a fresh report for the same target and scope.",
   infrastructure: "Look up the plugin ID in the original Nessus report. Review the suggested fix with the system owner. Verify the change with a new report covering the same hosts and policy.",
   dependency: "Check the affected package in the original advisory. Review the maintainer’s supported versions and test the smallest compatible update in a branch.",
   authorization: "Ask the feature owner which roles should have access. Review the server-side permissions and add tests for both permitted and denied actions.",
@@ -40,6 +41,7 @@ const local = {
   rule: "Open the original CI result for the affected commit. Review the rule documentation with the code owner and record whether it applies to the shipped build.",
 };
 function category(format: string, rule: string) {
+  if (format === "network") return "network";
   if (format === "nessus") return "infrastructure";
   if (format === "npm-audit") return "dependency";
   if (/^CWE-(?:269|284|285|639|862|863)$/i.test(rule)) return "authorization";
@@ -73,6 +75,21 @@ async function finding(workspace: string, reportId: string, index: string) {
 
 // The model can tailor a review using approved explanations and follow-ups.
 // Only exact matches reach the UI, even if a provider ignores the schema.
+const networkSuggestions = z.strictObject({
+  reason: z.enum([
+    "The service owner can confirm which ports are required and who should have access.",
+    "The expected TLS configuration depends on the service policy and the clients it supports.",
+  ]),
+  action: z.enum([
+    "Review access rules for each required service and remove unnecessary exceptions.",
+    "Review certificate validity and TLS settings with the service owner before changing them.",
+  ]),
+  verification: z.enum([
+    "Compare a fresh report for the same approved target and scope with the original finding.",
+    "Confirm the same target meets the approved service policy and record the updated evidence.",
+  ]),
+});
+
 const suggestions = z.strictObject({
   reason: z.enum([
     "The reported severity warrants a review before the next release. Confirm whether the affected component ships to users.",
@@ -159,11 +176,12 @@ securityGuidanceRoutes.post(path, requireWorkspacePermission("runs:review"), asy
     return c.json({ error: "AI connection changed. Reopen remediation." }, 409);
   }
   const config = "apiKey" in destination ? destination : await reserveHostedGuidance(id, c.get("userId"));
-  const result = await requestStructured(config, {
-    schemaName: "SecurityGuidance", schema: suggestions, maxTokens: 512, ollamaNativeSchema: true,
+  const schema = evidence.category === "network" ? networkSuggestions : suggestions;
+  const result = await requestStructured<Guidance>(config, {
+    schemaName: "SecurityGuidance", schema, maxTokens: 512, ollamaNativeSchema: true,
     system: "Select the most relevant defensive review explanation, follow-up and verification from the permitted sentences. Match the category and severity. For generic rule findings prefer general review guidance. The report contains no proof of impact.",
     messages: [{ role: "user", content: JSON.stringify(evidence) }],
   });
-  const guidance: Guidance = suggestions.parse(result.parsed_output);
+  const guidance: Guidance = schema.parse(result.parsed_output);
   return c.json(guidance);
 });

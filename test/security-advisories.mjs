@@ -50,12 +50,14 @@ await withHostedAuth("test", async ({ prisma }) => {
   const calls = [];
   const originalFetch = globalThis.fetch;
   const originalKey = process.env.NVD_API_KEY;
+  const realNow = Date.now;
   let responseMode = "valid";
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
     if (responseMode === "unavailable") throw new Error("internal-provider-secret-should-never-appear");
     if (responseMode === "malformed") return Response.json({ unexpected: "raw vendor" });
     if (responseMode === "rate_limited") return new Response("private-provider-message", { status: 429 });
+    if (responseMode === "empty") return Response.json({ format: "NVD_CVE", version: "2.0", totalResults: 0, vulnerabilities: [] });
     return Response.json({ format: "NVD_CVE", version: "2.0", totalResults: 1,
       vulnerabilities: [{ cve: {
         id: "CVE-2024-1234", published: "2024-01-02T03:04:05.000", lastModified: "2025-02-03T04:05:06.000",
@@ -108,7 +110,6 @@ await withHostedAuth("test", async ({ prisma }) => {
     assert.deepEqual(await (await send(path(report.id, 0))).json(), result);
     assert.equal(calls.length, 1, "repeat lookup must use the bounded cache");
 
-    delete process.env.NVD_API_KEY;
     responseMode = "unavailable";
     const down = await (await send(path(report.id, 2))).json();
     assert.equal(down.status, "unavailable");
@@ -117,17 +118,69 @@ await withHostedAuth("test", async ({ prisma }) => {
     responseMode = "malformed";
     assert.equal((await (await send(path(report.id, 3))).json()).status, "unavailable");
     responseMode = "rate_limited";
-    assert.equal((await (await send(path(report.id, 4))).json()).status, "rate_limited");
+    const throttled = await (await send(path(report.id, 4))).json();
+    assert.equal(throttled.status, "rate_limited");
+    assert.equal(throttled.retryAfterSeconds, undefined, "provider throttle must be distinct from local throttling");
+
+    // All three workspaces have the same public IDs but independent request budgets.
+    const third = await prisma.workspace.create({ data: {
+      name: "Third", slug: "third", ownerId: owner.id,
+      members: { create: { userId: owner.id, role: "owner" } },
+    } });
+    async function workspaceLookup(workspaceId, token) {
+      const row = await prisma.labRecord.create({ data: {
+        workspaceId, kind: "security-report", name: "Budget fixture", status: "failed",
+        data: JSON.stringify({ format: "nessus", findings: Array.from({ length: 30 }, (_, i) => ({
+          id: String(i), severity: "low", cves: ["CVE-2024-" + (9000 + i)],
+        })) }),
+      } });
+      return async index => (await send(path(row.id, index), token)).json();
+    }
+    const own = await workspaceLookup(owned.id, ownerToken);
+    const other = await workspaceLookup(foreign.id, foreignToken);
+    const fresh = await workspaceLookup(third.id, await createSessionToken(owner.id, third.id));
+    let time = realNow() + 30_000;
+    Date.now = () => time;
+    delete process.env.NVD_API_KEY;
+    responseMode = "empty";
     const beforeLimit = calls.length;
-    const limited = await (await send(path(report.id, 5))).json();
+    const pair = await Promise.all([own(0), own(0)]);
+    assert(pair.every(result => result.status === "available"));
+    assert.equal((await own(1)).status, "available");
+    const limited = await own(2);
     assert.equal(limited.status, "rate_limited");
-    assert(limited.retryAfterSeconds > 0);
-    assert.equal(calls.length, beforeLimit, "local limit must avoid an outbound request");
+    assert.equal(limited.retryAfterSeconds, 30);
+    assert.equal(calls.length, beforeLimit + 2);
+    time += 10_000;
+    assert.equal((await other(2)).status, "available", "one workspace's throttle must not poison the shared cache");
+    assert.equal((await own(2)).status, "available", "a shared cache hit must bypass the limit");
+    assert.equal((await other(3)).status, "available");
+    assert.equal((await fresh(4)).retryAfterSeconds, 20, "the original global budget still applies");
+    assert.equal((await fresh(0)).status, "available", "a shared hit still works under global throttling");
+    time += 19_000;
+    assert.equal((await fresh(4)).retryAfterSeconds, 1);
+    assert.equal((await other(4)).retryAfterSeconds, 11, "wait for both budgets to reopen");
+    assert.equal(calls.length, beforeLimit + 4);
+    time += 1_000;
+    assert.equal((await own(4)).status, "available");
+    assert.equal(calls.length, beforeLimit + 5);
+
+    time += 30_000;
+    process.env.NVD_API_KEY = "test-nvd-secret-key";
+    for (let i = 5; i < 15; i++) assert.equal((await own(i)).status, "available");
+    time += 5_000;
+    for (let i = 15; i < 25; i++) assert.equal((await own(i)).status, "available");
+    assert.equal((await own(25)).retryAfterSeconds, 25);
+    assert.equal((await other(25)).status, "available");
+    delete process.env.NVD_API_KEY;
+    assert.equal((await fresh(26)).retryAfterSeconds, 30, "a lowered limit requires enough calls to expire");
+    assert.equal(calls.length, beforeLimit + 26);
     const saved = await prisma.labRecord.findUniqueOrThrow({ where: { id: report.id } });
     assert.equal(saved.data, originalData);
     assert.equal(saved.status, "failed");
     console.log("Security advisory lookup passed: workspace scope, exact CVE batch, NVD projection, CVSS/KEV, cache, limits and unavailable source.");
   } finally {
+    Date.now = realNow;
     globalThis.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.NVD_API_KEY;
     else process.env.NVD_API_KEY = originalKey;

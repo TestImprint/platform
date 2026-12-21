@@ -145,6 +145,28 @@ await withHostedAuth("test", async ({ prisma }) => {
   assert.equal((await submit(editor, { model })).status, 200);
   assert.equal(calls.at(-1).url, "https://local-provider.example.test/chat/completions");
   assert.equal((await usage(workspaceId)).rows[0].requests, 1);
+  const network = await prisma.labRecord.create({ data: {
+    workspaceId, kind: "security-report", name: "private-network-report", status: "failed",
+    data: JSON.stringify({
+      format: "network", targetId: "private-target", commitSha: null,
+      findings: [{ id: "private-service", severity: "moderate", message: "private-finding" }],
+    }),
+  } });
+  const networkPath = "/" + network.id + "/0";
+  const preview = await (await send(editor, "GET", networkPath)).json();
+  const evidence = { format: "network", severity: "moderate", category: "network" };
+  assert.deepEqual(preview.evidence, evidence);
+  assert.match(preview.local, /ports/i);
+  assert.match(preview.local, /TLS/);
+  assert.match(preview.local, /same (approved )?target/i);
+  assert.doesNotMatch(preview.local, /\bCI\b|commit|private-/i);
+  assert.equal(calls.length, 4, "Viewing guidance must not contact a provider");
+  const reviewed = await send(editor, "POST", networkPath, { ...approve, version: network.version, model });
+  assert.equal(reviewed.status, 200);
+  const request = calls.at(-1).body;
+  assert.deepEqual(request.messages.slice(1), [{ role: "user", content: JSON.stringify(evidence) }]);
+  assert.doesNotMatch(JSON.stringify(request), /private-|\bCI\b|commit/);
+  assert.match((await reviewed.json()).verification, /same (approved )?target/i);
   await updateBudget(workspaceId, owner.id, { tokenLimit: 1, dollarLimit: 0, rates: {} }, 0);
   assert.equal((await submit(editor, { model })).status, 409);
   await prisma.workspace.update({ where: { id: workspaceId }, data: { activeAiProvider: "disabled" } });
@@ -152,7 +174,7 @@ await withHostedAuth("test", async ({ prisma }) => {
   const fallback = await (await send(editor)).json();
   assert.equal(fallback.destination, null);
   assert.equal(fallback.local, local.local);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   assert.deepEqual(await prisma.labRecord.findUnique({ where: { id: report.id } }), report);
 });
 console.log("Security guidance passed for local fallback, separate consent, limits, reviewer access and trusted metadata.");

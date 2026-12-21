@@ -9,7 +9,7 @@ import { HTTPException } from "hono/http-exception";
 import { createLabRecord } from "../lab-records";
 import {
   isSecurityCheck, readSecurityReport, resolveSecurityChecks, securityForPolicy, SECURITY_CHECKS, SECURITY_MODES,
-  RESPONSE_SCOPE_VERSION, VULNERABILITY_THRESHOLDS, type SecurityCheck, type VulnerabilityThreshold,
+  HAR_SCOPE_VERSION, RESPONSE_SCOPE_VERSION, VULNERABILITY_THRESHOLDS, type SecurityCheck, type VulnerabilityThreshold,
 } from "../../lib/security-policy";
 import { parseSecurityReport, type SecurityReportSummary } from "../../lib/security-reports";
 import { SARIF_PARSER_VERSION, SARIF_SCOPE_VERSION } from "../../lib/security-formats";
@@ -242,7 +242,7 @@ const reportInput = z.discriminatedUnion("format", [
   reportMetadata.extend({ format: z.literal("har"), report: z.object({
     profile: z.enum(["web", "api", "sensitive"]),
     scopeKey: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
-    scopeVersion: z.literal(RESPONSE_SCOPE_VERSION).optional(),
+    scopeVersion: z.union([z.literal(2), z.literal(HAR_SCOPE_VERSION)]).optional(),
     documents: z.number().int().min(0).max(20_000),
     apiResponses: z.number().int().min(0).max(20_000),
     checks: z.array(z.object({
@@ -287,7 +287,7 @@ qualityRoutes.get("/security-reports", requireAuth, async c => {
   return c.json({ threshold, reports: rows.map(({ data, ...row }) => {
     const summary = JSON.parse(data) as SecurityReportSummary;
     if ((summary.format === "run-checks" && summary.runScopeVersion !== RESPONSE_SCOPE_VERSION) ||
-        (summary.format === "har" && summary.harScopeVersion !== RESPONSE_SCOPE_VERSION) ||
+        (summary.format === "har" && summary.harScopeVersion !== HAR_SCOPE_VERSION) ||
         (summary.format === "sarif" && (summary.sarifParserVersion !== SARIF_PARSER_VERSION || summary.sarifScopeVersion !== SARIF_SCOPE_VERSION))) {
       delete summary.coverageKey;
     }
@@ -317,7 +317,7 @@ qualityRoutes.post("/security-reports", requireAuth, requireWorkspacePermission(
     if (input.format === "har") {
       const { profile, scopeKey, scopeVersion, ...checks } = input.report;
       summary = summarizeAssessment("har", { ...checks, mode: "report" }, profile,
-        scopeVersion === RESPONSE_SCOPE_VERSION ? scopeKey : null, identify);
+        scopeVersion === HAR_SCOPE_VERSION ? scopeKey : null, identify);
     } else if (input.format === "run-checks") {
       if (!run) throw new Error("Completed run unavailable.");
       const definition = safeJson<{

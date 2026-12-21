@@ -41,14 +41,17 @@ await withHostedAuth("production", async ({ prisma }) => {
     request("/api/quality/security-policy", { method: "PUT", body: { vulnerabilityThreshold } });
 
   const origin = "https://private-fixture.example.test";
-  const capture = readHarCapture(JSON.stringify({ log: { version: "1.2", entries: [1, 2].map(id => ({
+  const response = (id, pass = false) => ({
     _resourceType: "fetch", request: { method: "GET", url: origin + "/checkout/" + id },
     response: { status: 200, headers: [
       { name: "Strict-Transport-Security", value: "max-age=300" },
+      ...(pass ? [{ name: "X-Content-Type-Options", value: "nosniff" }] : []),
       { name: "Set-Cookie", value: "secret-cookie" },
       { name: "Cache-Control", value: "no-store" },
     ] },
-  })) } }));
+  });
+  const captureOf = entries => readHarCapture(JSON.stringify({ log: { version: "1.2", entries } }));
+  const capture = captureOf([response(1), response(2)]);
   const report = await capture.assess(origin, "api");
   const har = { name: "Checkout", format: "har", commitSha: "DEADBEEF", report };
   const { checks } = report;
@@ -56,7 +59,7 @@ await withHostedAuth("production", async ({ prisma }) => {
   await submit({ ...har, status: "passed" }, 400);
   await submit({ ...har, threshold: "report" }, 400);
   for (const patch of [
-    { profile: "web" }, { profile: "unknown" }, { scopeKey: "abc" }, { status: "passed" },
+    { profile: "web" }, { profile: "unknown" }, { scopeKey: "abc" }, { scopeVersion: 4 }, { status: "passed" },
     { headers: { cookie: "secret-cookie" } }, { checks: checks.slice(1) },
     { checks: [checks[0], checks[0], checks[2]] }, { checks: [{ ...checks[0], severity: "low" }, ...checks.slice(1)] },
     { checks: [{ ...checks[0], passed: 1, unavailable: 1 }, ...checks.slice(1)] },
@@ -76,11 +79,31 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert.deepEqual(first.assessment, { profile: "api", documents: 0, apiResponses: 2, checkedRules: 3, passedRules: 2 });
   assert.notEqual(first.coverageKey, report.scopeKey);
   assert.match(first.coverageKey, /^[a-f0-9]{64}$/);
+  assert.equal(first.harScopeVersion, 3);
   const unscoped = await submit({ ...har, report: { ...report, scopeKey: null } });
   assert.equal(unscoped.coverageKey, undefined);
   assert.equal(unscoped.total, first.total);
-  const oldCapture = await submit({ ...har, report: { ...report, scopeVersion: undefined } });
-  assert.equal(oldCapture.coverageKey, undefined);
+  for (const scopeVersion of [undefined, 2]) {
+    const oldCapture = await submit({ ...har, report: { ...report, scopeVersion } });
+    assert.equal(oldCapture.coverageKey, undefined);
+    assert.equal(oldCapture.harScopeVersion, undefined);
+    assert.equal(oldCapture.total, first.total);
+  }
+
+  // Dropping the failing repetition cannot establish a resolution.
+  const repeated = await captureOf([response(1), response(1, true)]).assess(origin, "api");
+  const onePass = await captureOf([response(1, true)]).assess(origin, "api");
+  const twoPasses = await captureOf([response(1, true), response(1, true)]).assess(origin, "api");
+  const mixed = await submit({ ...har, report: repeated });
+  assert.equal(mixed.findings[0].failedResponses, 1);
+  for (const reduced of [onePass, { ...onePass, scopeKey: repeated.scopeKey }]) {
+    const partial = await submit({ ...har, report: reduced });
+    assert.notEqual(partial.coverageKey, mixed.coverageKey);
+    assert(compareReports(partial, mixed).reason);
+    assert(!compareReports(partial, mixed).items.some(row => row.change === "resolved"));
+  }
+  const corrected = await submit({ ...har, report: twoPasses });
+  assert.deepEqual(compareReports(corrected, mixed).items.map(row => row.change), ["resolved"]);
   await threshold("moderate");
   const blocked = await submit(har);
   assert.equal(blocked.status, "failed");
@@ -154,6 +177,7 @@ await withHostedAuth("production", async ({ prisma }) => {
   ]) await submit(assessRun((await run(extra)).id), 400);
 
   const recorded = await submit(assessRun(complete.id));
+  assert.equal(recorded.runScopeVersion, 2);
   assert.equal(recorded.commitSha, "a123bcdef");
   assert.equal(recorded.status, "failed", "Recompute the result from observations even when metrics claim a pass");
   assert.equal(recorded.findings[0].failedResponses, 1);
@@ -194,17 +218,18 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert(compareReports(legacy, before).reason);
   assert(!JSON.stringify(before).includes("observedScope"));
   const rows = await prisma.labRecord.findMany({ where: { workspaceId, kind: "security-report" }, select: { data: true } });
-  assert.equal(rows.length, 17);
+  assert.equal(rows.length, 22);
   assert.doesNotMatch(JSON.stringify(rows), privateData);
   assert(!JSON.stringify(rows).includes(report.scopeKey));
-  assert.equal((await request(reports, { as: viewer })).reports.find(row => row.id === first.id).status, "passed");
+  assert.equal((await request(reports + "?report=" + first.id, { as: viewer })).reports.find(row => row.id === first.id).status, "passed");
 
-  // Old summaries may still carry keys that ignored query variants. Preserve
-  // their counts and verdicts without offering them as comparison baselines.
-  for (const [saved, version] of [[first, "harScopeVersion"], [recorded, "runScopeVersion"]]) {
+  // Legacy keys omit query variants or request counts.
+  for (const [saved, version, oldVersion] of [
+    [first, "harScopeVersion", 1], [first, "harScopeVersion", 2], [recorded, "runScopeVersion", 1],
+  ]) {
     const original = await prisma.labRecord.findUniqueOrThrow({ where: { id: saved.id } });
-    const old = { ...JSON.parse(original.data), [version]: 1 };
-    assert(compareReports({ ...saved, [version]: 1 }, { ...saved, id: "prior" }).reason);
+    const old = { ...JSON.parse(original.data), [version]: oldVersion };
+    assert(compareReports({ ...saved, [version]: oldVersion }, { ...saved, id: "prior" }).reason);
     await prisma.labRecord.update({ where: { id: saved.id }, data: { data: JSON.stringify(old) } });
     const restored = (await request(reports + "?report=" + saved.id)).reports.find(row => row.id === saved.id);
     assert.equal(restored.coverageKey, undefined);

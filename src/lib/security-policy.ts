@@ -17,6 +17,8 @@ export const VULNERABILITY_THRESHOLDS = ["report", "critical", "high", "moderate
 export type VulnerabilityThreshold = typeof VULNERABILITY_THRESHOLDS[number];
 // Earlier observations omitted query variants and cannot prove equal coverage.
 export const RESPONSE_SCOPE_VERSION = 2;
+// Earlier HAR digests collapsed repeated requests to the same URL.
+export const HAR_SCOPE_VERSION = 3;
 export type SecurityReport = {
   mode: Exclude<SecurityMode, "off">;
   status: "passed" | "failed" | "unavailable";

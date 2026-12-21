@@ -10,8 +10,9 @@ const migrated=spawnSync(process.execPath,[resolve('node_modules/prisma/build/in
 const { prisma, disconnectDatabase }=await import('../src/server/db.ts'), { app }=await import('../src/server/app.ts'), { createSessionToken }=await import('../src/server/auth.ts'), { parseJUnitXml }=await import('../src/lib/reports/index.ts');
 const { reportTransaction, reserveSnapshotBytes } = await import('../src/server/report-store.ts');
 const { readiness } = await import('../src/server/observability.ts');
+const { acknowledgeRunDataAction, encodeManagedValue } = await import('../src/server/managed-data.ts');
 
-async function checkImportAvailability(workspaceId, otherWorkspaceId) {
+async function checkImportAvailability(workspaceId, otherWorkspaceId, userId) {
   const maxBytes = 128 * 1024 * 1024;
   assert.equal(reserveSnapshotBytes(maxBytes - 4, 'a', '€'), maxBytes);
   assert.throws(() => reserveSnapshotBytes(maxBytes - 3, 'a', '€'),
@@ -68,32 +69,57 @@ async function checkImportAvailability(workspaceId, otherWorkspaceId) {
     await worker.$disconnect();
   }
 
-  const acquired = Promise.withResolvers(), release = Promise.withResolvers();
-  const stalled = reportTransaction(async tx => {
-    await tx.labRecord.deleteMany({ where: pending });
-    acquired.resolve();
-    await release.promise;
-  });
-  try {
-    await Promise.race([acquired.promise, stalled]);
+  async function checkWriteDuringImport(write) {
+    const acquired = Promise.withResolvers(), release = Promise.withResolvers();
+    const stalled = reportTransaction(async tx => {
+      await tx.labRecord.deleteMany({ where: pending });
+      acquired.resolve();
+      await release.promise;
+    });
+    try {
+      await Promise.race([acquired.promise, stalled]);
+      await write();
+    } finally {
+      release.resolve();
+      await assert.rejects(stalled, error => error.status === 503 && /same ID/.test(error.message));
+    }
+    assert.equal(await prisma.labRecord.count({ where: pending }), 1);
+  }
+  await checkWriteDuringImport(async () => {
     const renewed = await prisma.labRecord.updateMany({ where: { id: lease.id, expiresAt: { gt: new Date() } },
       data: { expiresAt: new Date(Date.now() + 60_000) } });
     assert.equal(renewed.count, 1);
-  } finally {
-    release.resolve();
-    await assert.rejects(stalled, error => error.status === 503 && /same ID/.test(error.message));
-  }
-  assert.equal(await prisma.labRecord.count({ where: pending }), 1);
+  });
   await prisma.labRecord.delete({ where: { id: lease.id } });
+
+  // Cleanup can still own the ledger after the run and its ordinary leases end.
+  // Only acknowledge the synthetic action, without executing any external work.
+  const owner = { workspaceId: otherWorkspaceId, userId };
+  const flow = await prisma.flow.create({ data: { ...owner, name: 'Cleanup', steps: '[]' } });
+  const run = await prisma.run.create({ data: { ...owner, flowId: flow.id, status: 'passed',
+    targetUrl: 'https://cleanup.invalid', finishedAt: new Date(), qualityFinalizedAt: new Date() } });
+  const claim = 'cleanup-claim';
+  await prisma.runDataLease.create({ data: {
+    ...owner, runId: run.id, status: 'cleaning', token: 'ended', expiresAt: new Date(0),
+    cleanupClaimToken: claim, cleanupClaimExpiresAt: new Date(Date.now() + 45_000),
+    encryptedContext: encodeManagedValue({ variables: {}, secretValues: [] }),
+    ledger: JSON.stringify({ setup: [], cleanup: ['running'] }),
+  } });
+  await checkWriteDuringImport(() => prisma.$transaction(tx => acknowledgeRunDataAction(
+    tx, run.id, claim, 'cleanup', 0, { ok: true, variables: {}, secretValues: [] },
+  )));
+  const saved = await prisma.runDataLease.findUniqueOrThrow({ where: { runId: run.id } });
+  assert.deepEqual(JSON.parse(saved.ledger).cleanup, ['succeeded']);
+  await prisma.flow.delete({ where: { id: flow.id } });
   await reportTransaction(tx => tx.labRecord.deleteMany({ where: pending }));
   assert.equal(await prisma.labRecord.count({ where: pending }), 0);
-  console.log('Report imports preserved readiness, isolated uncommitted changes, yielded for a lease renewal, and rolled back for a safe retry.');
+  console.log('Report imports preserved readiness, lease renewals and cleanup acknowledgements, and rolled back for a safe retry.');
 }
 
 try {
   const user=await prisma.user.create({data:{email:'owner@report-api.test',password:'unused',workspace:'Report API'}}), viewer=await prisma.user.create({data:{email:'viewer@report-api.test',password:'unused',workspace:'Report API'}});
   const ws=await prisma.workspace.create({data:{ownerId:user.id,name:'Report API',slug:'report-api'}}), other=await prisma.workspace.create({data:{ownerId:user.id,name:'Other',slug:'report-other'}});
-  await checkImportAvailability(ws.id, other.id);
+  await checkImportAvailability(ws.id, other.id, user.id);
   await prisma.workspaceMember.createMany({data:[{userId:user.id,workspaceId:ws.id,role:'owner'},{userId:viewer.id,workspaceId:ws.id,role:'viewer'},{userId:user.id,workspaceId:other.id,role:'owner'}]});
   const token=await createSessionToken(user.id,ws.id), readonly=await createSessionToken(viewer.id,ws.id), foreign=await createSessionToken(user.id,other.id);
   const request=async(path,method='GET',body,auth=token,type='application/json')=> { const res=await app.request(path,{method,headers:{Authorization:`Bearer ${auth}`,'Content-Type':type},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body}); return {status:res.status,data:res.headers.get('content-type')?.includes('json')?await res.json():await res.text()}; };

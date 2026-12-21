@@ -1,5 +1,5 @@
 import type { SecurityReportSummary } from "./security-reports";
-import { RESPONSE_SCOPE_VERSION, type SecurityReport, type VulnerabilityThreshold } from "./security-policy";
+import { HAR_SCOPE_VERSION, RESPONSE_SCOPE_VERSION, type SecurityReport, type VulnerabilityThreshold } from "./security-policy";
 import { SARIF_PARSER_VERSION, SARIF_SCOPE_VERSION } from "./security-formats";
 
 export const levels = ["critical", "high", "moderate", "low", "info"] as const;
@@ -23,7 +23,7 @@ export function sameSeries(report: ImportedReport, other: ImportedReport) {
 }
 
 export function complete(report: ImportedReport) {
-  if (report.format === "har" && report.harScopeVersion !== RESPONSE_SCOPE_VERSION) return false;
+  if (report.format === "har" && report.harScopeVersion !== HAR_SCOPE_VERSION) return false;
   if (report.format === "run-checks" && report.runScopeVersion !== RESPONSE_SCOPE_VERSION) return false;
   // Keep older release pins valid without assuming their occurrence IDs
   // distinguish jobs that used the same driver and configuration.

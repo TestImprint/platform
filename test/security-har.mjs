@@ -40,7 +40,7 @@ assert.deepEqual(capture.origins, [
 assert.doesNotMatch(JSON.stringify(capture), /private-|secret-/);
 const web = await capture.assess(origin, "web");
 assert.deepEqual(Object.keys(web).sort(), ["apiResponses", "checks", "documents", "profile", "scopeKey", "scopeVersion"]);
-assert.equal(web.scopeVersion, 2);
+assert.equal(web.scopeVersion, 3);
 assert.equal(web.profile, "web");
 assert.equal(web.documents, 1);
 assert.equal(web.apiResponses, 1);
@@ -80,12 +80,20 @@ assert.equal((await readHarCapture(har([redacted])).assess(origin, "api")).scope
 // Reordering and fragments do not change the request scope.
 const changed = entry(undefined, origin + "/private-cart", [field("Content-Type", "text/html; charset=UTF-8")]);
 const json = entry(undefined, origin + "/private-total#changed", [], "application/problem+json");
-const reordered = readHarCapture(har([json, changed, json]));
-const repeated = await reordered.assess(origin, "web");
-assert.equal(repeated.scopeKey, web.scopeKey);
+const reordered = readHarCapture(har([json, changed]));
+assert.equal((await reordered.assess(origin, "web")).scopeKey, web.scopeKey);
+assert.equal((await reordered.assess(origin, "api")).scopeKey, apiOnly.scopeKey);
+
+// Repetitions belong to the individual request and selected profile.
+const repeated = await readHarCapture(har([json, changed, json])).assess(origin, "web");
+assert.notEqual(repeated.scopeKey, web.scopeKey);
+assert.equal((await readHarCapture(har([page, api, api])).assess(origin, "web")).scopeKey, repeated.scopeKey);
 assert.equal(repeated.apiResponses, 2);
 assert.equal(repeated.checks.find(check => check.id === "nosniff").failed, 3);
-assert.equal((await reordered.assess(origin, "api")).scopeKey, apiOnly.scopeKey);
+const second = entry("fetch", origin + "/another");
+const apiScope = async entries => (await readHarCapture(har(entries)).assess(origin, "api")).scopeKey;
+assert.equal(await apiScope([page, page, api]), apiOnly.scopeKey);
+assert.notEqual(await apiScope([api, api, second]), await apiScope([api, second, second]));
 for (const [site, item] of [
   [origin, entry("fetch", origin + "/private-total", common, "", "POST")],
   [origin, entry("xhr", origin + "/another")],

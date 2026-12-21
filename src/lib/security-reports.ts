@@ -2,7 +2,7 @@
 // dependency trees or raw result objects.
 import { createHash } from "node:crypto";
 import { SARIF_PARSER_VERSION, SARIF_SCOPE_VERSION, type SecurityReportFormat } from "./security-formats";
-import type { RESPONSE_SCOPE_VERSION } from "./security-policy";
+import type { HAR_SCOPE_VERSION, RESPONSE_SCOPE_VERSION } from "./security-policy";
 import { readNessusReport } from "./nessus-report";
 export type { SecurityReportFormat } from "./security-formats";
 const severities = ["critical", "high", "moderate", "low", "info"] as const;
@@ -18,7 +18,7 @@ export type SecurityReportSummary = {
   sarifParserVersion?: typeof SARIF_PARSER_VERSION;
   sarifScopeVersion?: typeof SARIF_SCOPE_VERSION;
   runScopeVersion?: typeof RESPONSE_SCOPE_VERSION;
-  harScopeVersion?: typeof RESPONSE_SCOPE_VERSION;
+  harScopeVersion?: typeof HAR_SCOPE_VERSION;
   total: number;
   counts: Record<Severity, number>;
   findings: Finding[];

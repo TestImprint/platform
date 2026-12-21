@@ -6781,7 +6781,7 @@ export interface components {
                 /** @enum {string} */
                 severity: "critical" | "high" | "moderate" | "low" | "info";
                 /** @enum {string} */
-                category: "dependency" | "authorization" | "validation" | "privacy" | "infrastructure" | "rule";
+                category: "dependency" | "authorization" | "validation" | "privacy" | "infrastructure" | "network" | "rule";
             };
             local: string;
             destination: {
@@ -7006,10 +7006,10 @@ export interface components {
             /** @description Browser-generated digest of the assessed request scope. Use null when any included request has query parameters. */
             scopeKey: string | null;
             /**
-             * @description Version 2 excludes query-dependent observations from comparisons. Older clients can still submit counts without this field.
-             * @constant
+             * @description Version 3 preserves repeated observations of each request. Version 2 or omitted versions are accepted for threshold decisions only.
+             * @enum {integer}
              */
-            scopeVersion?: 2;
+            scopeVersion?: 2 | 3;
             documents: number;
             apiResponses: number;
             checks: {
@@ -7085,7 +7085,7 @@ export interface components {
             sarifScopeVersion?: number;
             /** @description Version of the observed response comparison scope. */
             runScopeVersion?: number;
-            /** @description Version of the HAR request comparison scope. */
+            /** @description Comparable HAR summaries use version 3 to preserve per-request counts. */
             harScopeVersion?: number;
             /** @description False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. */
             coverageComplete?: boolean;

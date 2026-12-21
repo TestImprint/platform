@@ -1,5 +1,5 @@
 import { assessmentProfiles, type AssessmentProfile } from "./security-assessment";
-import { createSecurityCollector, RESPONSE_SCOPE_VERSION } from "./security-policy";
+import { createSecurityCollector, HAR_SCOPE_VERSION } from "./security-policy";
 
 const maxBytes = 32 * 1024 * 1024;
 const token = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/;
@@ -72,7 +72,7 @@ function newGroup() {
     createSecurityCollector({ securityMode: "report", securityChecks: assessmentProfiles[profile].checks })!;
   return {
     web: collector("web"), api: collector("api"), sensitive: collector("sensitive"),
-    documentScope: new Set<string>(), apiScope: new Set<string>(),
+    documentScope: [] as string[], apiScope: [] as string[],
     hasQuery: { document: false, api: false },
   };
 }
@@ -112,7 +112,9 @@ function groupResponses(entries: unknown[]) {
     if (parsed.search || (queryString !== undefined && (!Array.isArray(queryString) || queryString.length))) {
       group.hasQuery[kind] = true;
     }
-    scope.add(JSON.stringify([kind, method, origin, pathname]));
+    // Each observation contributes to the checks, including repeats. Sort a
+    // copy at digest time so order and response outcomes don't affect scope.
+    scope.push(JSON.stringify([kind, method, origin, pathname]));
     group.web.observe(kind, origin, headers);
     group.sensitive.observe(kind, origin, headers);
     if (kind === "api") group.api.observe(kind, origin, headers);
@@ -146,7 +148,7 @@ export function readHarCapture(text: string) {
       if (profile === "api" && !apiResponses) throw new Error("Choose an origin with an API response for this profile.");
       const scope = profile === "api" ? [...group.apiScope] : [...group.apiScope, ...group.documentScope];
       const ambiguous = group.hasQuery.api || (profile !== "api" && group.hasQuery.document);
-      return { profile, scopeVersion: RESPONSE_SCOPE_VERSION, scopeKey: ambiguous ? null : await scopeDigest(scope),
+      return { profile, scopeVersion: HAR_SCOPE_VERSION, scopeKey: ambiguous ? null : await scopeDigest(scope),
         documents, apiResponses, checks };
     },
   };
