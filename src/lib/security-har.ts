@@ -94,11 +94,26 @@ function ambiguousRequest(request: Record<string, unknown>, url: URL) {
     mayHaveBody(request);
 }
 
+function redirectKinds(resourceType: unknown) {
+  // A response MIME type alone cannot tell whether the browser navigated
+  // or fetched the resource. Allow both when the capture omits that detail.
+  const kind = typeof resourceType === "string" && kindOf(resourceType, undefined);
+  return kind ? [kind] : ["document", "api"];
+}
+
+function redirectMethods(status: number, method: string) {
+  if (!method) return [""]; // Unknown method can match any observed request.
+  if (status === 303) return [method === "HEAD" ? "HEAD" : "GET"];
+  if ((status === 301 || status === 302) && method === "POST") return ["GET", "POST"];
+  return [method];
+}
+
 // A redirected form submission can look like an ordinary GET. Follow only
 // links recorded in the capture, in any order, without counting 3xx responses.
 function ambiguousRedirects(entries: unknown[]) {
   const links = new Map<string, string[]>();
   const targets = new Set<string>();
+  const key = (kind: string, method: string, url: URL) => JSON.stringify([kind, method, url.origin, url.pathname]);
   for (const raw of entries) {
     const entry = object(raw);
     if (entry._error || entry._failureText) continue;
@@ -112,18 +127,32 @@ function ambiguousRedirects(entries: unknown[]) {
     if (typeof request.url !== "string" || !URL.canParse(location, request.url)) invalid();
     const from = new URL(request.url);
     const to = new URL(location, from);
-    const source = from.origin + from.pathname;
-    const target = to.origin + to.pathname;
-    const destinations = links.get(source) ?? [];
-    destinations.push(target);
-    links.set(source, destinations);
-    if (ambiguousRequest(request, from) || to.search) targets.add(target);
+    const method = typeof request.method === "string" && request.method.length <= 64 && token.test(request.method)
+      ? request.method.toUpperCase() : "";
+    const methods = redirectMethods(response.status, method);
+    const ambiguous = !method || ambiguousRequest(request, from) || !!to.search;
+    for (const kind of redirectKinds(entry._resourceType)) {
+      const next = methods.map(m => key(kind, m, to));
+      if (ambiguous) {
+        for (const target of next) targets.add(target);
+        continue;
+      }
+      // A preceding hop may have an exact or unknown destination method.
+      for (const m of [method, ""]) {
+        const source = key(kind, m, from);
+        const destinations = links.get(source) ?? [];
+        destinations.push(...next);
+        links.set(source, destinations);
+      }
+    }
   }
   // Set iteration visits newly reached destinations once, including in cycles.
   for (const source of targets) {
     for (const target of links.get(source) ?? []) targets.add(target);
   }
-  return targets;
+  return (resourceType: unknown, method: string, url: URL) => targets.size > 0 &&
+    redirectKinds(resourceType).some(kind =>
+      targets.has(key(kind, method.toUpperCase(), url)) || targets.has(key(kind, "", url)));
 }
 
 function newGroup() {
@@ -140,7 +169,7 @@ function newGroup() {
 // references the HAR entries, bodies, cookies, header values or query strings.
 function groupResponses(entries: unknown[]) {
   const groups = new Map<string, ReturnType<typeof newGroup>>();
-  const redirected = ambiguousRedirects(entries);
+  const followsAmbiguousRedirect = ambiguousRedirects(entries);
   for (const raw of entries) {
     const entry = object(raw);
     if (entry._error || entry._failureText) continue;
@@ -169,7 +198,9 @@ function groupResponses(entries: unknown[]) {
       groups.set(origin, group);
     }
     const scope = kind === "document" ? group.documentScope : group.apiScope;
-    if (ambiguousRequest(request, parsed) || redirected.has(origin + pathname)) group.ambiguous[kind] = true;
+    if (ambiguousRequest(request, parsed) || followsAmbiguousRedirect(entry._resourceType, method, parsed)) {
+      group.ambiguous[kind] = true;
+    }
     // Each observation contributes to the checks, including repeats. Sort a
     // copy at digest time so order and response outcomes don't affect scope.
     scope.push(JSON.stringify([kind, method, origin, pathname]));

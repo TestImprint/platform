@@ -15,8 +15,8 @@ export const DEFAULT_SECURITY_CHECKS: SecurityCheck[] = ["https", "nosniff", "cs
 export const SECURITY_MODES = ["off", "report", "enforce"] as const;
 export const VULNERABILITY_THRESHOLDS = ["report", "critical", "high", "moderate", "low"] as const;
 export type VulnerabilityThreshold = typeof VULNERABILITY_THRESHOLDS[number];
-// Earlier scopes could equate requests carrying different bodies.
-export const RESPONSE_SCOPE_VERSION = 3;
+// Runner v3 missed queries on redirects. Earlier HAR scopes ignored bodies.
+export const RESPONSE_SCOPE_VERSION = 4;
 export const HAR_SCOPE_VERSION = 4;
 export type SecurityReport = {
   mode: Exclude<SecurityMode, "off">;
@@ -33,7 +33,8 @@ export type SecurityCollector = {
   observe(kind: Kind, url: string, headers: Record<string, string>, request?: {
     method: string;
     stepId?: string;
-    bodyless: boolean;
+    // Only true when all requests in the redirect chain were free of queries and bodies.
+    comparable: boolean;
   }): void;
   unavailable(kind: Kind): void;
   report(): SecurityReport;

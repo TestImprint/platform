@@ -7003,7 +7003,7 @@ export interface components {
         HarAssessmentInput: {
             /** @enum {string} */
             profile: "web" | "api" | "sensitive";
-            /** @description Browser-generated digest that counts each selected request, including repeats. Use null if a selected request has a query, has a body, or might have a body. */
+            /** @description Browser-generated digest that counts each selected request, including repeats. Use null if a selected request or a recorded redirect leading to it has a query, has a body or might have a body. */
             scopeKey: string | null;
             /**
              * @description Comparisons require version 4 and a non-null scopeKey. Summaries with version 2, version 3 or no version remain valid for threshold decisions only.
@@ -7083,7 +7083,7 @@ export interface components {
             sarifParserVersion?: number;
             /** @description Version of the SARIF job coverage used for report comparisons. */
             sarifScopeVersion?: number;
-            /** @description Test run comparisons require version 3. */
+            /** @description Test run comparisons require version 4. */
             runScopeVersion?: number;
             /** @description HAR comparisons require version 4. */
             harScopeVersion?: number;
@@ -7136,13 +7136,13 @@ export interface components {
             status: "passed" | "failed" | "unavailable";
             documents: number;
             apiResponses: number;
-            /** @description The runner returns a digest only for complete observations when it can exclude queries and request bodies. */
+            /** @description The runner returns a digest only for complete observations when it can exclude queries and request bodies at every step of each redirect chain. The digest excludes query values and request bodies. */
             observedScope?: string;
             /**
-             * @description Only version 3 observations can establish a comparison.
+             * @description Only version 4 observations can establish a comparison. Earlier versions remain valid for threshold decisions only.
              * @constant
              */
-            scopeVersion?: 3;
+            scopeVersion?: 4;
             checks: {
                 id: components["schemas"]["SecurityCheck"];
                 passed: number;

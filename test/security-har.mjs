@@ -105,8 +105,8 @@ assert.equal((await submitted.assess(origin, "sensitive")).scopeKey, null);
 assert.equal((await submitted.assess(origin, "api")).scopeKey, apiOnly.scopeKey);
 // The redirect itself contributes no check. Its final response can still
 // depend on the submitted data, even with out-of-order HAR entries.
-const redirect = (source, redirectURL) => ({
-  ...source, response: { status: 303, redirectURL, headers: [] },
+const redirect = (source, redirectURL, status = 303) => ({
+  ...source, response: { status, redirectURL, headers: [] },
 });
 const redirected = readHarCapture(har([
   page, api, redirect(entry("document", origin + "/result"), "/private-cart"),
@@ -125,6 +125,43 @@ emptyPost.request.headers.push(field("Content-Length", "0"));
 assert.match(await apiScope([emptyPost]), /^[a-f0-9]{64}$/);
 assert.match(await apiScope([withRequest(api, { method: "HEAD" })]), /^[a-f0-9]{64}$/);
 assert.equal(await apiScope([withRequest(api, { bodySize: 0 })]), apiOnly.scopeKey);
+
+// A form and an unrelated API operation can share the destination path.
+const landing = entry("document", origin + "/result");
+const getResult = entry("fetch", origin + "/result");
+const postResult = withRequest(emptyPost, { url: origin + "/result" });
+for (const operation of [postResult, getResult]) {
+  const mixed = readHarCapture(har([landing, operation, redirect(form, "/result")]));
+  const standalone = readHarCapture(har([operation]));
+  assert.deepEqual(await mixed.assess(origin, "api"), await standalone.assess(origin, "api"));
+  assert.equal((await mixed.assess(origin, "web")).scopeKey, null);
+}
+
+// Within one resource kind a 303 changes POST to GET, 307/308 preserve
+// the method, and 301/302 allow either behavior for POST.
+const submittedApi = { ...form, _resourceType: "xhr" };
+const submitApi = status => redirect(submittedApi, "/result", status);
+const getResultScope = await apiScope([getResult]);
+assert.equal(await apiScope([submitApi(303), getResult]), null);
+assert.equal(await apiScope([submitApi(303), postResult]), await apiScope([postResult]));
+for (const status of [301, 302, 307, 308]) {
+  assert.equal(await apiScope([submitApi(status), postResult]), null);
+  assert.equal(await apiScope([submitApi(status), getResult]), status < 303 ? null : getResultScope);
+}
+const head = withRequest(api, { method: "HEAD", url: origin + "/lookup?view=private-result" });
+assert.equal(await apiScope([redirect(head, "/result"), getResult]), getResultScope);
+assert.equal(await apiScope([redirect(head, "/result"), withRequest(getResult, { method: "HEAD" })]), null);
+// Unknown metadata cannot certify a safe comparison. Propagate uncertainty
+// through out-of-order hops and a cycle without crossing resource kinds.
+const untyped = { ...submitApi(303), _resourceType: undefined };
+assert.equal(await apiScope([untyped, getResult]), null);
+const inferredApi = entry(undefined, origin + "/result", common, "application/json");
+assert.equal(await apiScope([redirect(form, "/result"), inferredApi]), null);
+const hops = [redirect(getResult, "/private-total"), redirect(api, "/result")];
+assert.equal(await apiScope([api, ...hops, untyped]), null);
+assert.equal(await apiScope([api, ...hops, redirect(form, "/result")]), apiOnly.scopeKey);
+const unknownMethod = withRequest(submittedApi, { method: undefined });
+assert.equal(await apiScope([api, ...hops, redirect(unknownMethod, "/result", 307)]), null);
 
 // Reordering and fragments do not change the request scope.
 const changed = entry(undefined, origin + "/private-cart", [field("Content-Type", "text/html; charset=UTF-8")]);

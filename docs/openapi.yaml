@@ -13866,7 +13866,7 @@ components:
       required: [profile, scopeKey, documents, apiResponses, checks]
       properties:
         profile: { type: string, enum: [web, api, sensitive] }
-        scopeKey: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: 'Browser-generated digest that counts each selected request, including repeats. Use null if a selected request has a query, has a body, or might have a body.' }
+        scopeKey: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: 'Browser-generated digest that counts each selected request, including repeats. Use null if a selected request or a recorded redirect leading to it has a query, has a body or might have a body.' }
         scopeVersion: { type: integer, enum: [2, 3, 4], description: 'Comparisons require version 4 and a non-null scopeKey. Summaries with version 2, version 3 or no version remain valid for threshold decisions only.' }
         documents: { type: integer, minimum: 0, maximum: 20000 }
         apiResponses: { type: integer, minimum: 0, maximum: 20000 }
@@ -13952,7 +13952,7 @@ components:
         hostCount: { type: integer, minimum: 1, description: Number of distinct hosts in a Nessus report or approved endpoints in a native network scan. }
         sarifParserVersion: { type: integer, description: Version of the SARIF interpretation used for release eligibility. }
         sarifScopeVersion: { type: integer, description: Version of the SARIF job coverage used for report comparisons. }
-        runScopeVersion: { type: integer, description: Test run comparisons require version 3. }
+        runScopeVersion: { type: integer, description: Test run comparisons require version 4. }
         harScopeVersion: { type: integer, description: HAR comparisons require version 4. }
         coverageComplete: { type: boolean, description: False if a native scan had filtered ports or unavailable TLS checks. Incomplete coverage cannot pass or establish resolved findings. }
         assessment:
@@ -14006,8 +14006,8 @@ components:
         status: { type: string, enum: [passed, failed, unavailable] }
         documents: { type: integer }
         apiResponses: { type: integer }
-        observedScope: { type: string, pattern: '^[a-f0-9]{64}$', description: 'The runner returns a digest only for complete observations when it can exclude queries and request bodies.' }
-        scopeVersion: { type: integer, const: 3, description: Only version 3 observations can establish a comparison. }
+        observedScope: { type: string, pattern: '^[a-f0-9]{64}$', description: 'The runner returns a digest only for complete observations when it can exclude queries and request bodies at every step of each redirect chain. The digest excludes query values and request bodies.' }
+        scopeVersion: { type: integer, const: 4, description: Only version 4 observations can establish a comparison. Earlier versions remain valid for threshold decisions only. }
         checks:
           type: array
           items:

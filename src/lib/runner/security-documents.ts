@@ -1,12 +1,12 @@
 import type { BrowserContext, Request, Response } from "playwright";
 import type { SecurityCollector } from "../security-policy";
 
-// A form submission can redirect to a GET. Withhold comparisons for the
-// entire navigation if any hop could have carried data, even if redacted.
-function bodylessNavigation(request: Request) {
+// Even a final GET with a clean URL can depend on a prior query or form.
+function comparableNavigation(request: Request) {
   try {
     for (let hop: Request | null = request; hop; hop = hop.redirectedFrom()) {
-      if (!["GET", "HEAD"].includes(hop.method()) || hop.postDataBuffer() !== null) return false;
+      if (!["GET", "HEAD"].includes(hop.method()) || hop.postDataBuffer() !== null ||
+          new URL(hop.url()).search) return false;
     }
     return true;
   } catch {
@@ -51,7 +51,7 @@ export function observeSecurityDocuments(context: BrowserContext, security: Secu
     // response without replaying the request.
     const read = response.allHeaders().then(headers => {
       if (!stopped) security.observe("document", response.url(), headers, {
-        method: request.method(), bodyless: bodylessNavigation(request),
+        method: request.method(), comparable: comparableNavigation(request),
       });
     }).catch(() => {
       if (!stopped) security.unavailable("document");

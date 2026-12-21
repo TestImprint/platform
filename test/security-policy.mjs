@@ -95,11 +95,11 @@ for (const invalid of [
   { ...passed, checks: passed.checks.map(() => passed.checks[0]) },
 ]) assert.equal(securityForPolicy(policy, invalid).status, "unavailable");
 
-// A form POST can finish at the same URL as an ordinary page navigation.
-const navigation = (method, prior = null) => ({
+// A form or query can redirect to the same URL as an ordinary page navigation.
+const navigation = (method, prior = null, path = "/page") => ({
   method: () => method, redirectedFrom: () => prior, postDataBuffer: () => null,
   isNavigationRequest: () => true, resourceType: () => "document",
-  frame: () => ({ parentFrame: () => null }), url: () => "https://fixture.example.test/page",
+  frame: () => ({ parentFrame: () => null }), url: () => "https://fixture.example.test" + path,
 });
 async function documentScope(request) {
   const context = new EventEmitter();
@@ -116,8 +116,12 @@ async function documentScope(request) {
   return report.observedScope;
 }
 assert.match(await documentScope(navigation("GET", navigation("GET"))), /^[0-9a-f]{64}$/);
+const selection = navigation("GET", null, "/select?view=fixture-private");
 for (const request of [
   navigation("POST"), navigation("GET", navigation("POST")),
+  navigation("GET", selection),
+  navigation("GET", navigation("GET", navigation("GET"), "/middle?view=fixture-private")),
+  navigation("GET", navigation("GET", selection)),
   { ...navigation("GET"), postDataBuffer: () => Buffer.from("fixture-private") },
   { ...navigation("GET"), postDataBuffer: () => { throw new Error("Missing metadata"); } },
 ]) assert.equal(await documentScope(request), undefined);
@@ -134,7 +138,9 @@ let prisma;
 const visits = [];
 const fixture = createServer((req, res) => {
   visits.push(req.url);
-  if (req.url === "/start") res.writeHead(302, { Location: "/data" });
+  if (req.url === "/middle") res.writeHead(302, { Location: "/select?view=fixture-private" });
+  else if (req.url.startsWith("/select?")) res.writeHead(303, { Location: "/data" });
+  else if (req.url === "/start") res.writeHead(302, { Location: "/data" });
   else if (req.url === "/redirect") res.writeHead(303, { Location: "/data" });
   else res.writeHead(200, { ...compliant, "content-type": "application/json" });
   res.end("{}");
@@ -182,6 +188,10 @@ try {
   const redirected = await recordedScope("POST", "/redirect");
   assert.match(redirected, /^[0-9a-f]{64}$/);
   assert.equal(redirected, await recordedScope("GET", "/data"));
+  assert.equal(redirected, await recordedScope("GET", "/start"));
+  for (const path of ["/select?view=fixture-private", "/middle"]) {
+    assert.equal(await recordedScope("GET", path), undefined, "A redirect must not hide a query");
+  }
   const bodylessPost = await recordedScope("POST", "/data");
   assert.match(bodylessPost, /^[0-9a-f]{64}$/);
   assert.notEqual(redirected, bodylessPost);

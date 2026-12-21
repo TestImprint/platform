@@ -126,10 +126,10 @@ await withHostedAuth("production", async ({ prisma }) => {
     method: "PUT", body: { securityMode: "report", securityChecks: ["https", "nosniff"] },
   });
   const frozen = await freezeFlowDefinition(prisma, workspaceId, flow.id, userId);
-  const observations = (apiPath, pass = false, reverse = false, request = { method: "GET", bodyless: true }) => {
+  const observations = (apiPath, pass = false, reverse = false, request = { method: "GET", comparable: true }) => {
     const collector = createRunSecurityCollector({ securityMode: "report", securityChecks: ["https", "nosniff"] }, flow.id);
     const document = () => collector.observe("document", origin + "/private-fixture",
-      { "x-content-type-options": "nosniff" }, { method: "GET", bodyless: true });
+      { "x-content-type-options": "nosniff" }, { method: "GET", comparable: true });
     const api = () => collector.observe("api", origin + apiPath, pass ? {"x-content-type-options":"nosniff"} : {},
       { ...request, stepId: "step" });
     if (!reverse) document();
@@ -178,7 +178,7 @@ await withHostedAuth("production", async ({ prisma }) => {
   ]) await submit(assessRun((await run(extra)).id), 400);
 
   const recorded = await submit(assessRun(complete.id));
-  assert.equal(recorded.runScopeVersion, 3);
+  assert.equal(recorded.runScopeVersion, 4);
   assert.equal(recorded.commitSha, "a123bcdef");
   assert.equal(recorded.status, "failed", "Recompute the result from observations even when metrics claim a pass");
   assert.equal(recorded.findings[0].failedResponses, 1);
@@ -196,8 +196,9 @@ await withHostedAuth("production", async ({ prisma }) => {
     assert.doesNotMatch(JSON.stringify(summary), /private-fixture/);
     return submit({ ...har, report: summary });
   }
-  const postedRun = pass => measured(observations("/graphql", pass, false, { method: "POST", bodyless: false }));
-  for (const assess of [postedCapture, postedRun]) {
+  const postedRun = pass => measured(observations("/graphql", pass, false, { method: "POST", comparable: false }));
+  const redirectedRun = pass => measured(observations("/result", pass, false, { method: "GET", comparable: false }));
+  for (const assess of [postedCapture, postedRun, redirectedRun]) {
     const previous = await assess(false);
     const current = await assess(true);
     assert.equal(previous.blocking, 1);
@@ -241,7 +242,7 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert.equal(compareReports(verified, before).items[0].change, "resolved");
   const legacy = await measured({ ...security, observedScope: undefined });
   assert.equal(legacy.coverageKey, undefined);
-  for (const scopeVersion of [undefined, 2]) {
+  for (const scopeVersion of [undefined, 2, 3]) {
     const prior = await measured({ ...security, scopeVersion });
     assert.equal(prior.coverageKey, undefined);
     assert.equal(prior.total, recorded.total);
@@ -249,15 +250,15 @@ await withHostedAuth("production", async ({ prisma }) => {
   assert(compareReports(legacy, before).reason);
   assert(!JSON.stringify(before).includes("observedScope"));
   const rows = await prisma.labRecord.findMany({ where: { workspaceId, kind: "security-report" }, select: { data: true } });
-  assert.equal(rows.length, 28);
+  assert.equal(rows.length, 31);
   assert.doesNotMatch(JSON.stringify(rows), privateData);
   assert(!JSON.stringify(rows).includes(report.scopeKey));
   assert.equal((await request(reports + "?report=" + first.id, { as: viewer })).reports.find(row => row.id === first.id).status, "passed");
 
-  // Legacy keys omit query variants, request counts or body presence.
+  // Legacy keys omit query variants, redirect history, request counts or body presence.
   for (const [saved, version, oldVersion] of [
     [first, "harScopeVersion", 1], [first, "harScopeVersion", 2], [first, "harScopeVersion", 3],
-    [recorded, "runScopeVersion", 1], [recorded, "runScopeVersion", 2],
+    [recorded, "runScopeVersion", 1], [recorded, "runScopeVersion", 2], [recorded, "runScopeVersion", 3],
   ]) {
     const original = await prisma.labRecord.findUniqueOrThrow({ where: { id: saved.id } });
     const old = { ...JSON.parse(original.data), [version]: oldVersion };

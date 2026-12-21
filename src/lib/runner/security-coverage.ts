@@ -15,9 +15,9 @@ export function createRunSecurityCollector(
     observe(kind, rawUrl, headers, request) {
       collector.observe(kind, rawUrl, headers);
       if (!comparable) return;
-      // Require positive evidence of a bodyless request. An unknown body can
-      // select a different operation even for the same flow, step and URL.
-      if (responses.length >= 20_000 || !request?.method || request.bodyless !== true || !URL.canParse(rawUrl)) {
+      // The observer sees the redirect history. The final URL alone cannot
+      // establish that two runs performed the same operation.
+      if (responses.length >= 20_000 || !request?.method || request.comparable !== true || !URL.canParse(rawUrl)) {
         comparable = false;
         return;
       }
