@@ -849,6 +849,7 @@ The canonical document lives at `docs/openapi.yaml` in the repository. Keep the 
 | Area | Endpoints | Guide |
 |---|---|---|
 | Release readiness | `/api/releases`, `/api/releases/:id` | [Releases and plans](releases) |
+| Reusable manual plans | `/api/test-plan-templates`, `/api/test-plan-templates/:id`, `/api/test-plan-templates/:id/runs` | [Plan templates](releases#reuse-a-manual-plan) |
 | Execution cycles | `/api/test-plans`, `/api/test-plans/:id`, case selection, guided results/history, `/run` | [Releases and plans](releases#api) |
 | Requirements coverage | `/api/requirements`, `/api/requirements/:id`, reviewed case links/refresh | [Requirements](requirements#api) |
 | Definition revisions | `GET /api/definitions/:type/:id`, `POST .../restore` | [Versions and frozen runs](version-history#api) |

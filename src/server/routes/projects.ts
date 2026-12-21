@@ -15,7 +15,7 @@ const fields = z.object({
   description: z.string().trim().max(2000).optional(),
 }).strict();
 const select = { id: true, name: true, description: true, createdAt: true, updatedAt: true, createdById: true };
-const counts = { flows: true, suites: true, testCases: true, releases: true, requirements: true };
+const counts = { flows: true, suites: true, testCases: true, releases: true, requirements: true, testPlanTemplates: true };
 function projectCounts({ flows, ...rest }: Record<keyof typeof counts, number>) {
   return { tests: flows, ...rest };
 }
@@ -23,15 +23,15 @@ function projectCounts({ flows, ...rest }: Record<keyof typeof counts, number>) 
 projectRoutes.get("/", requireAuth, async c => {
   const workspaceId = c.get("workspaceId");
   const where = { workspaceId, projectId: null };
-  const [items, tests, suites, testCases, releases, requirements] = await prisma.$transaction([
+  const [items, tests, suites, testCases, releases, requirements, testPlanTemplates] = await prisma.$transaction([
     prisma.project.findMany({ where: { workspaceId }, orderBy: { nameKey: "asc" }, select: { ...select, _count: { select: counts } } }),
     prisma.flow.count({ where }), prisma.suite.count({ where }), prisma.testCase.count({ where }),
-    prisma.release.count({ where }), prisma.requirement.count({ where }),
+    prisma.release.count({ where }), prisma.requirement.count({ where }), prisma.testPlanTemplate.count({ where }),
   ]);
   c.header("Cache-Control", "private, no-store");
   return c.json({
     projects: items.map(({ _count, ...project }) => ({ ...project, counts: projectCounts(_count) })),
-    unassigned: { tests, suites, testCases, releases, requirements },
+    unassigned: { tests, suites, testCases, releases, requirements, testPlanTemplates },
   });
 });
 
@@ -75,7 +75,7 @@ projectRoutes.delete("/:id", requireAuth, manage, async c => {
     const moved = projectCounts(project._count);
     if (moved.testCases) checkWrite(c, "cases:write");
     if (moved.suites) checkWrite(c, "suites:write");
-    if (moved.releases || moved.requirements) checkWrite(c, "planning:write");
+    if (moved.releases || moved.requirements || moved.testPlanTemplates) checkWrite(c, "planning:write");
     // Foreign keys unassign the items without changing definitions, evidence or approval state.
     await tx.project.delete({ where: { id, workspaceId } });
     return moved;
@@ -92,12 +92,12 @@ const moveRequest = z.object({
 const assignment = { id: true, projectId: true };
 const movePermissions = {
   tests: "flows:write", suites: "suites:write", testCases: "cases:write",
-  releases: "planning:write", requirements: "planning:write",
+  releases: "planning:write", requirements: "planning:write", testPlanTemplates: "planning:write",
 } as const;
 const assignUnassignedRequest = z.object({
   projectId: z.string().trim().min(1),
-  kinds: z.array(z.enum(["tests", "suites", "testCases", "releases", "requirements"]))
-    .min(1).max(5).refine(kinds => new Set(kinds).size === kinds.length, "Select each item type once."),
+  kinds: z.array(z.enum(["tests", "suites", "testCases", "releases", "requirements", "testPlanTemplates"]))
+    .min(1).max(6).refine(kinds => new Set(kinds).size === kinds.length, "Select each item type once."),
   revision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 }).strict();
 const maxAssignments = 10_000;
@@ -114,7 +114,7 @@ projectRoutes.post("/assign-unassigned", requireAuth, async c => {
   const where = { workspaceId, projectId: null };
   const result = await prisma.$transaction(async tx => {
     await checkedProject(c, projectId, tx);
-    const totals = { tests: 0, suites: 0, testCases: 0, releases: 0, requirements: 0 };
+    const totals = { tests: 0, suites: 0, testCases: 0, releases: 0, requirements: 0, testPlanTemplates: 0 };
     let remaining = maxAssignments;
     const find = () => ({ where, select: assignment, orderBy: { id: "asc" as const }, take: remaining + 1 });
     const update = (items: AssignedItem[]) => ({
@@ -127,6 +127,7 @@ projectRoutes.post("/assign-unassigned", requireAuth, async c => {
       testCases: { type: "test-case", read: () => tx.testCase.findMany(find()), write: (args: Batch) => tx.testCase.updateMany(args) },
       releases: { type: "release", read: () => tx.release.findMany(find()), write: (args: Batch) => tx.release.updateMany(args) },
       requirements: { type: "requirement", read: () => tx.requirement.findMany(find()), write: (args: Batch) => tx.requirement.updateMany(args) },
+      testPlanTemplates: { type: "test-plan-template", read: () => tx.testPlanTemplate.findMany(find()), write: (args: Batch) => tx.testPlanTemplate.updateMany(args) },
     };
     // An equal count can hide replacements. Bind the preview to every selected ID,
     // including the choice of empty kinds, independent of checkbox order.

@@ -95,6 +95,7 @@ try {
     "runs",
     "suites",
     "test-cases",
+    "test-plan-templates",
     "releases",
     "requirements",
     "quality/clusters",
@@ -262,7 +263,7 @@ try {
   assert.equal((await request(assign, "POST", { ...selection, projectId: foreign.id })).status, 404);
   const before = await successful("/api/projects");
   const preview = await successful(assign, "POST", selection);
-  assert.deepEqual(preview.counts, { tests: 3, suites: 0, testCases: 838, releases: 0, requirements: 0 });
+  assert.deepEqual(preview.counts, { tests: 3, suites: 0, testCases: 838, releases: 0, requirements: 0, testPlanTemplates: 0 });
   assert.match(preview.revision, /^[0-9a-f]{64}$/);
   const confirm = { ...selection, revision: preview.revision };
   assert.equal((await request(assign, "POST", confirm, "editor")).status, 403);
@@ -311,7 +312,7 @@ try {
   assert.equal(new Set(events.filter(event => event.targetType === "flow").map(event => event.targetId)).size, 3);
 
   const planning = { projectId: b.id, kinds: ["suites", "releases", "requirements"] };
-  const remaining = { tests: 0, suites: 1, testCases: 0, releases: 1, requirements: 1 };
+  const remaining = { tests: 0, suites: 1, testCases: 0, releases: 1, requirements: 1, testPlanTemplates: 0 };
   assert.deepEqual((await successful("/api/projects")).unassigned, remaining);
   const pending = await successful(assign, "POST", planning, "editor");
   await prisma.workspaceMember.updateMany({
@@ -322,12 +323,48 @@ try {
   assert.equal((await request(assign, "POST", finish, "editor")).status, 403);
   assert.deepEqual((await successful("/api/projects")).unassigned, remaining);
   assert.deepEqual(await successful(assign, "POST", finish), { moved: remaining });
-  assert.deepEqual((await successful("/api/projects")).unassigned, { tests: 0, suites: 0, testCases: 0, releases: 0, requirements: 0 });
+  const empty = { tests: 0, suites: 0, testCases: 0, releases: 0, requirements: 0, testPlanTemplates: 0 };
+  assert.deepEqual((await successful("/api/projects")).unassigned, empty);
   assert.equal((await successful("/api/releases?projectId=" + b.id))[0].status, "released");
   assert.deepEqual(
     await prisma.definitionRevision.findMany({ where: { workspaceId: workspace.id }, orderBy: { id: "asc" } }),
     definitionsBefore,
   );
+
+  // A template alone makes a project nonempty and requires planning permission to unassign it.
+  const destination = await project("Regression packs");
+  const template = await successful("/api/test-plan-templates", "POST", {
+    name: "Checkout", cases: [{ testCaseId: linked.id, assigneeId: owner.id }],
+  });
+  await successful("/api/test-plan-templates", "POST", {
+    name: "Other workspace", cases: [{ testCaseId: foreignCase.id, assigneeId: null }],
+  }, "outsider");
+  const templateCounts = { ...empty, testPlanTemplates: 1 };
+  const templates = { projectId: destination.id, kinds: ["testPlanTemplates"] };
+  assert.deepEqual((await successful("/api/projects")).unassigned, templateCounts);
+  assert.deepEqual((await successful(assign, "POST", { ...templates, kinds: Object.keys(empty) })).counts, templateCounts);
+  assert.equal((await request(assign, "POST", templates, "editor")).status, 403);
+  const templatePreview = await successful(assign, "POST", templates);
+  assert.deepEqual(templatePreview.counts, templateCounts);
+  const apply = { ...templates, revision: templatePreview.revision };
+  assert.equal((await request(assign, "POST", apply, "editor")).status, 403);
+  assert.deepEqual(await successful(assign, "POST", apply), { moved: templateCounts });
+  assert.equal((await request(assign, "POST", apply)).status, 409);
+  const assigned = await successful("/api/projects");
+  assert.deepEqual(assigned.unassigned, empty);
+  assert.deepEqual(assigned.projects.find(item => item.id === destination.id).counts, templateCounts);
+  assert.equal(await prisma.auditEvent.count({
+    where: { ...audit, actorId: owner.id, targetType: "test-plan-template", targetId: template.id,
+      metadata: JSON.stringify({ fromProjectId: null, toProjectId: destination.id }) },
+  }), 1);
+  const destinationPath = "/api/projects/" + destination.id;
+  assert.equal((await request(destinationPath, "DELETE", undefined, "editor")).status, 403);
+  assert.deepEqual(await successful(destinationPath, "DELETE"), { moved: templateCounts });
+  assert.deepEqual((await successful("/api/projects")).unassigned, templateCounts);
+  const preserved = await successful("/api/test-plan-templates/" + template.id);
+  assert.equal(preserved.projectId, null);
+  assert.deepEqual(preserved.cases, template.cases);
+
   await prisma.testCase.createMany({
     data: Array.from({ length: 10_001 }, (_, i) => ({ ...actor, title: "Limit " + i })),
   });

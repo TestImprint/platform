@@ -205,6 +205,81 @@ try {
   assert.equal((await prisma.release.findUniqueOrThrow({ where: { id: release.id } })).status, "released");
   await screenshot("release-approved-desktop.png");
   await mobileFits("release-approved");
+
+  // Reuse a plan with recorded evidence. Each build must start with a clean execution queue.
+  await page.goto(`${origin}/dashboard/test-plans/${plan.id}`);
+  await button("Save as template").click();
+  const templateName = dialog.getByLabel("Template name", { exact: true });
+  const assignee = dialog.getByLabel(`Assignee for ${testCase.title}`, { exact: true });
+  await expect(dialog.getByRole("checkbox", { name: testCase.title, exact: true })).toBeChecked();
+  await expect(assignee).toHaveValue(owner.id);
+  await templateName.fill("Checkout regression");
+  await mobileFits("save-plan-template");
+  await button("Save template", dialog).click();
+  await expect(tab("Templates")).toHaveAttribute("aria-pressed", "true");
+  await expect(main.getByRole("heading", { name: /Checkout regression/ })).toBeVisible();
+
+  const history = main.getByRole("list", { name: "Run history" });
+  const nextRelease = await prisma.release.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "January release" } });
+  await page.reload();
+  for (const [name, outcome] of [["Build 42", "failed"], ["Build 43", "passed"]]) {
+    await button("New run").click();
+    await dialog.getByLabel("Run name", { exact: true }).fill(name);
+    await expect(assignee).toHaveValue(owner.id);
+    const releaseChoice = dialog.getByLabel("Release", { exact: true });
+    await expect(releaseChoice).toHaveValue("");
+    await expect(releaseChoice.getByRole("option", { name: release.name })).toHaveCount(0);
+    if (outcome === "failed") {
+      await assignee.selectOption("");
+      await mobileFits("start-template-run");
+    } else {
+      await releaseChoice.selectOption(nextRelease.id);
+    }
+    await button("Start run", dialog).click();
+    await expect(main.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(main.getByLabel("Assigned tester", { exact: true })).toHaveValue(outcome === "failed" ? "" : owner.id);
+    await expect(main.getByLabel("Execution notes", { exact: true })).toHaveValue("");
+    const caseOutcome = main.getByLabel("Case outcome", { exact: true });
+    await expect(caseOutcome).toHaveValue("untested");
+    await main.getByLabel("Step 1 outcome").selectOption("passed");
+    await main.getByLabel("Step 2 outcome").selectOption(outcome);
+    await caseOutcome.selectOption(outcome);
+    const saved = page.waitForResponse(response =>
+      response.request().method() === "PATCH" && /\/api\/test-plans\/[^/]+\/cases\//.test(response.url()));
+    await button("Save execution evidence").click();
+    assert.equal((await saved).status(), 200);
+    await main.getByRole("link", { name: "Template history" }).click();
+    await expect(history.getByRole("link", { name, exact: true })).toContainText(`1 ${outcome}`);
+  }
+  await button("Edit template").click();
+  await templateName.fill("Checkout smoke pack");
+  await assignee.selectOption("");
+  await button("Save template", dialog).click();
+  await expect(main.getByRole("heading", { name: /Checkout smoke pack/ })).toBeVisible();
+  await expect(history.getByRole("link", { name: "Build 42" })).toContainText("1 failed");
+  await expect(history.getByRole("link", { name: "Build 43" })).toContainText("1 passed");
+  await expect(history.getByRole("link", { name: "Build 43" })).toContainText(nextRelease.name);
+  await screenshot("template-history-desktop.png");
+  await mobileFits("template-history");
+  await history.getByRole("link", { name: "Build 42" }).click();
+  await expect(main.getByLabel("Case outcome", { exact: true })).toHaveValue("failed");
+
+  await main.getByRole("link", { name: "Template history" }).click();
+  await button("New template").click();
+  await templateName.fill("Manual smoke tests");
+  await expect(button("Save template", dialog)).toBeDisabled();
+  await dialog.getByRole("searchbox", { name: "Find test cases" }).fill(testCase.title);
+  await dialog.getByRole("checkbox", { name: testCase.title, exact: true }).check();
+  await expect(assignee).toHaveValue("");
+  await assignee.selectOption(owner.id);
+  await button("Save template", dialog).click();
+  await expect(main.getByRole("heading", { name: /Manual smoke tests/ })).toBeVisible();
+  await expect(main.getByText(/No runs yet/)).toBeVisible();
+  await button("New run").click();
+  await expect(assignee).toHaveValue(owner.id);
+  await button("Cancel", dialog).click();
+  await expect(dialog).not.toBeVisible();
+
   await page.goto(`${origin}/dashboard/devices`);
   await page.getByRole("heading", { name: "Device profiles", exact: true }).waitFor();
   await page.getByLabel("Profile name", { exact: true }).fill("Checkout mobile / New York");
@@ -234,7 +309,7 @@ try {
   await mobileFits("definition-history");
   assert.deepEqual(errors, [], `Browser exceptions: ${errors.join("; ")}`);
   assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`);
-  console.log("Expansion UI passed for release and test plan creation, list filters, release approval, frozen plan selection, guided step evidence/history, requirement coverage, device profiles, definition history and desktop/mobile layouts.");
+  console.log("Expansion UI passed for release and test plan creation, reusable templates and independent runs, list filters, release approval, frozen plan selection, guided step evidence/history, requirement coverage, device profiles, definition history and desktop/mobile layouts.");
 } catch (error) {
   console.error("Expansion UI diagnostics:", { url: page?.url(), errors, consoleErrors, server: logs.slice(-5000) });
   if (page && process.env.UI_SCREENSHOT_DIR) {

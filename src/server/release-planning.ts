@@ -154,7 +154,9 @@ export function summarizeCases(entries: Array<{ effectiveStatus: string }>) {
 
 export async function getPlanDetail(workspaceId: string, planId: string) {
   const plan = await requirePlan(workspaceId, planId);
-  const entries = await prisma.testPlanCase.findMany({ where: { testPlanId: plan.id }, orderBy: { createdAt: "asc" } });
+  // A batch of launched cases shares a timestamp. Break ties consistently
+  // with the source-plan picker instead of relying on database index order.
+  const entries = await prisma.testPlanCase.findMany({ where: { testPlanId: plan.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
   const members = await prisma.workspaceMember.findMany({ where: { workspaceId, userId: { in: entries.flatMap((entry) => entry.assigneeId ? [entry.assigneeId] : []) } }, select: { user: { select: { id: true, name: true, email: true } } } });
   const cases = await Promise.all(entries.map(async (entry) => ({ ...await evaluatePlanCase(workspaceId, entry, plan.executionId), assignee: members.find((member) => member.user.id === entry.assigneeId)?.user || null })));
   return { ...plan, cases, readiness: summarizeCases(cases) };

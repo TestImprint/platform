@@ -59,6 +59,7 @@ import { defectRoutes } from "./routes/defects";
 import { definitionRoutes } from "./routes/definitions";
 import { deviceProfileRoutes } from "./routes/device-profiles";
 import { releaseRoutes, testPlanRoutes, requirementRoutes } from "./routes/releases";
+import { testPlanTemplateRoutes } from "./routes/test-plan-templates";
 import { locationRoutes } from "./routes/locations";
 import { onboardingRoutes } from "./routes/onboarding";
 import { openapiRoutes } from "./routes/openapi";
@@ -195,6 +196,7 @@ export function createApp(): Hono<AppEnv> {
   app.route("/api/device-profiles", deviceProfileRoutes);
   app.route("/api/releases", releaseRoutes);
   app.route("/api/test-plans", testPlanRoutes);
+  app.route("/api/test-plan-templates", testPlanTemplateRoutes);
   app.route("/api/requirements", requirementRoutes);
   app.route("/api/onboarding", onboardingRoutes);
   app.route("/api/public", publicRoutes);

@@ -1,9 +1,10 @@
 import { useProjectSelection, ProjectBadge } from "@/components/Projects";
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import type { PlanSummary, ReleaseSummary } from "@/lib/release-api";
 import { Glyph, titleCase } from "../run-history/presentation";
 import Icon from "../navbar/Icon";
+import PlanTemplates from "./PlanTemplates";
 import { compareTargets, StateLabel, SymbolIcon, TargetDate } from "./releaseUi";
 
 const limit = 12;
@@ -296,7 +297,16 @@ function CatalogRows({ group, ...props }: Props & { group: Group }) {
 }
 
 export default function ReleaseCatalog(props: Props) {
-  const [group, setGroup] = useState<Group>("releases");
+  const { tab: group = "releases", template } = useSearch({ from: "/dashboard/releases/" });
+  const navigate = useNavigate();
+  function show(tab?: "plans" | "templates") {
+    void navigate({
+      to: "/dashboard/releases",
+      search: (prev) => ({ ...prev, tab, template: undefined }),
+      resetScroll: false,
+      replace: true,
+    });
+  }
   return (
     <section aria-label="Releases and test plans" className="rl-catalog">
       <div className="rl-tabs">
@@ -311,15 +321,20 @@ export default function ReleaseCatalog(props: Props) {
               aria-pressed={group === name}
               aria-label={label}
               aria-describedby={"rl-count-" + name}
-              onClick={() => setGroup(name)}
+              onClick={() => show(name === "plans" ? name : undefined)}
             >
               {label}
               <span id={"rl-count-" + name}>{loading || failed ? "—" : props[name].length}</span>
             </button>
           );
         })}
+        <button type="button" aria-pressed={group === "templates"} onClick={() => show("templates")}>
+          Templates
+        </button>
       </div>
-      <CatalogRows key={group} group={group} {...props} />
+      {group === "templates"
+        ? <PlanTemplates canWrite={props.canWrite} selectedId={template} plans={props.plans} releases={props.releases} />
+        : <CatalogRows key={group} group={group} {...props} />}
     </section>
   );
 }

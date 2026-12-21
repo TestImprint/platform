@@ -25,6 +25,8 @@ import {
   usePlanningAction,
 } from "./PlanningUI";
 
+import TemplateDialog from "./TemplateDialog";
+
 const resultStatuses = ["untested", "passed", "failed", "blocked", "skipped", "retest"];
 
 export default function TestPlanClient({ id }: { id: string }) {
@@ -39,6 +41,7 @@ export default function TestPlanClient({ id }: { id: string }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const action = usePlanningAction();
   const plan = query.data;
   if (!plan)
@@ -66,6 +69,11 @@ export default function TestPlanClient({ id }: { id: string }) {
         <Link to="/dashboard/releases" className="rl-link">
           ← Releases &amp; test plans
         </Link>
+        {plan.templateId && (
+          <Link className="rl-link" to="/dashboard/releases" search={{ tab: "templates", template: plan.templateId }}>
+            Template history
+          </Link>
+        )}
         <Badge status={plan.status} />
         {plan.release ? (
           <Link to="/dashboard/releases/$id" params={{ id: plan.release.id }} className="rl-link">
@@ -78,6 +86,11 @@ export default function TestPlanClient({ id }: { id: string }) {
       <header className="rl-header">
         <h1 className="font-display">{plan.name}</h1>
         <div className="rl-actions">
+          {canWrite && plan.cases.length > 0 && (
+            <button type="button" className={secondaryStyle} onClick={() => setSavingTemplate(true)}>
+              Save as template
+            </button>
+          )}
           {editable && (
             <button type="button" onClick={() => setAdding((value) => !value)} className={secondaryStyle}>
               {adding ? "Close selection" : "Select test cases"}
@@ -121,6 +134,9 @@ export default function TestPlanClient({ id }: { id: string }) {
           )}
         </div>
       </header>
+      {savingTemplate && canWrite && (
+        <TemplateDialog mode="create" source={plan} onClose={() => setSavingTemplate(false)} />
+      )}
       {plan.description && <p className="pd-description">{plan.description}</p>}
       <ErrorMessage error={query.error || cases.error || members.error || suites.error || action.error} />
       <ReadinessStrip readiness={plan.readiness} />

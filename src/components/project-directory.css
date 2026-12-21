@@ -59,7 +59,7 @@
 .pd-list, .pd-empty { border: 1px solid var(--pd-rule); border-radius: 12px; background: var(--workspace-panel) }
 .pd-grid {
   display: grid;
-  grid-template-columns: minmax(200px, 3fr) repeat(4, minmax(72px, .85fr)) minmax(115px, 1fr) 44px;
+  grid-template-columns: minmax(200px, 3fr) repeat(5, minmax(72px, .85fr)) minmax(115px, 1fr) 44px;
   align-items: center;
   padding: 0 clamp(16px, 1.8cqw, 24px);
   text-align: center;
@@ -103,7 +103,7 @@
 .pd-choices svg { color: var(--workspace-accent) }
 @container work (width < 830px) {
   .pd-columns { display: none }
-  .pd-item { grid-template-columns: repeat(5, 1fr); gap: 16px 4px; padding: 18px }
+  .pd-item { grid-template-columns: repeat(6, 1fr); gap: 16px 4px; padding: 18px }
   .pd-item:first-of-type { border-top: none; border-radius: 12px }
   .pd-identity { grid-column: 1/-1; grid-row: 1; padding-right: 46px }
   .pd-actions { grid-column: -2/-1; grid-row: 1 }

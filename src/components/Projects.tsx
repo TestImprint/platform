@@ -23,6 +23,9 @@ export function countText(counts: Counts) {
     counts.suites + (counts.suites === 1 ? " suite" : " suites"),
     counts.testCases + (counts.testCases === 1 ? " case" : " cases"),
     ...(counts.releases ? [counts.releases + (counts.releases === 1 ? " release" : " releases")] : []),
+    ...(counts.testPlanTemplates
+      ? [counts.testPlanTemplates + (counts.testPlanTemplates === 1 ? " template" : " templates")]
+      : []),
     ...(counts.requirements
       ? [counts.requirements + (counts.requirements === 1 ? " requirement" : " requirements")]
       : []),
@@ -392,7 +395,10 @@ export function MoveProject({
         setTarget(projectId);
         await refresh();
       }
-      const { moved, skipped } = await writeProject<{ moved: Counts; skipped: { tests: number; testCases: number } }>(
+      const { moved, skipped } = await writeProject<{
+        moved: Omit<Counts, "testPlanTemplates">;
+        skipped: { tests: number; testCases: number };
+      }>(
         "/move",
         "POST",
         {
