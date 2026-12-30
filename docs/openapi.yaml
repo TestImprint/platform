@@ -7727,6 +7727,72 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/runs/{id}/comparison:
+    get:
+      tags:
+        - Run inspector
+      operationId: runGetComparison
+      summary: Compare step status, timing and screenshots with the last matching passing run
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success. When available is false, reason explains why there is no baseline.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available]
+                properties:
+                  available:
+                    type: boolean
+                  reason:
+                    type: string
+                  baselineRunId:
+                    type: string
+                  baselineCreatedAt:
+                    type: string
+                    format: date-time
+                  baselineDuration:
+                    type: [integer, "null"]
+                  durationDeltaMs:
+                    type: [integer, "null"]
+                    description: Current minus baseline. Null unless both runs completed the same steps.
+                  regressionCount:
+                    type: integer
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [stepIndex, baselineStepIndex, baselineStatus, baselineDuration, durationDeltaMs, durationDeltaPercent, regression, currentImageUrl, baselineImageUrl]
+                      properties:
+                        stepIndex:
+                          type: integer
+                        baselineStepIndex:
+                          type: integer
+                        baselineStatus:
+                          type: string
+                        baselineDuration:
+                          type: [integer, "null"]
+                        durationDeltaMs:
+                          type: [integer, "null"]
+                        durationDeltaPercent:
+                          type: [number, "null"]
+                        regression:
+                          type: boolean
+                          description: At least 250 ms and 50% slower than the matching step.
+                        currentImageUrl:
+                          type: [string, "null"]
+                        baselineImageUrl:
+                          type: [string, "null"]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/runs/{id}/inspector:
     get:
       tags:
