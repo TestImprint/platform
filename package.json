@@ -61,7 +61,7 @@
     "test:quality-verdict": "node --import tsx test/quality-verdict.mjs",
     "test:queue": "node --import tsx test/run-queue.mjs",
     "test:activation-triage": "node --import tsx test/activation-triage.mjs",
-    "test:run-history": "node --import tsx test/run-history.mjs && node --import tsx test/flow-library.mjs",
+    "test:run-history": "node --import tsx test/run-review.mjs && node --import tsx test/run-comparison.mjs && node --import tsx test/run-history.mjs && node --import tsx test/flow-library.mjs",
     "test:dashboard-home": "node --import tsx test/dashboard-home.mjs",
     "test:github-app": "node --import tsx test/github-app.mjs",
     "test:container-version": "node test/container-version.mjs",

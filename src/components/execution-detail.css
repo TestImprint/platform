@@ -23,7 +23,7 @@
 .ed-breadcrumb, .ed-run-meta, .ed-run-meta > span { display: flex; align-items: center; gap: 8px }
 .ed-head, .ed-actions, .ed-meta, .ed-breadcrumb, .ed-run-meta, .ed-edit, .ed-toolbar { flex-wrap: wrap }
 .ed-back { display: inline-flex; font-size: 13px; font-weight: 550; color: var(--ed-link) }
-.ed-back:hover, .ed-side header a:hover, .ed-run-target a:hover { text-decoration: underline; text-underline-offset: 3px }
+.ed-back:hover, .ed-side header a:hover, .ed-run-target:hover { text-decoration: underline; text-underline-offset: 3px }
 .ed-head { margin-top: 13px; justify-content: space-between; gap: 16px }
 .ed-title { min-width: 0; flex: 1 1 380px }
 .ed-title h1, .ed-title input { font-size: 30px; font-weight: 650; line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere }
@@ -43,8 +43,8 @@
   background: var(--ed-pane);
 }
 .ed-actions > :is(button,a):hover, .ed-edit button:enabled:hover { background: var(--workspace-hover) }
-.ed-actions > button.ed-primary, .ed-edit .bg-cyan-500 { color: var(--workspace-accent-ink) !important; background: var(--ed-link); font-weight: 650; border-color: transparent }
-.ed-actions > button.ed-primary:enabled:hover, .ed-edit .bg-cyan-500:enabled:hover { background: color-mix(in srgb, var(--ed-link) 86%, var(--ed-fg)) }
+.ed-actions > .ed-primary, .ed-edit .bg-cyan-500 { color: var(--workspace-accent-ink) !important; background: var(--ed-link); font-weight: 650; border-color: transparent }
+.ed-actions > :is(a,button:enabled).ed-primary:hover, .ed-edit .bg-cyan-500:enabled:hover { background: color-mix(in srgb, var(--ed-link) 86%, var(--ed-fg)) }
 .ed-actions > button:disabled { opacity: .48; cursor: not-allowed }
 .ed-panel, .ed-performance, .ed-verdict { background: var(--ed-pane); border: 1px solid var(--ed-rule); border-radius: 12px; min-width: 0 }
 .ed-panel { overflow: hidden }
@@ -92,19 +92,20 @@
 .ed-run-meta { color: var(--ed-sub); font-size: 13px; gap: 9px 17px; margin: 15px 0 8px }
 .ed-run-meta span { overflow-wrap: anywhere; gap: 6px }
 .ed-run-meta svg { flex-shrink: 0 }
-.ed-run-target { overflow-wrap: anywhere; font-size: 13px }
-.ed-run-target a { color: var(--ed-fg) }
+.ed-run-target { overflow-wrap: anywhere; font: 12px/1.5 ui-monospace,monospace }
 .ed-verdict { position: sticky; top: var(--app-header-height,0px); z-index: 20; margin-top: 16px; padding: 13px var(--ed-gap); border-left: 3px solid var(--ed-tone, var(--ed-sub)) }
 .ed-run .ed-verdict [role=status] > span { background: var(--ed-tone, var(--ed-sub)) }
 .ed-verdict summary { color: var(--ed-sub) }
+.ed-run .ed-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding-block: 10px }
+.ed-run .ed-verdict > details { margin: 0 }
+.ed-run .ed-verdict > details[open] { flex-basis: 100% }
 .ed-run > details, .ed-run > section > article { background: var(--ed-pane); border-color: var(--ed-rule); border-radius: 12px }
 .ed-run > section > article > div:first-child { background: transparent; border-color: var(--ed-rule) }
-.ed-run [aria-label="Snapshot Explorer"] { background: var(--ed-pane); border-color: var(--ed-rule); border-radius: 12px; box-shadow: none; margin-top: 16px }
-.ed-run [aria-label="Snapshot Explorer"] > header { background: transparent; border-color: var(--ed-rule); padding-block: 13px }
-.ed-run [aria-label="Snapshot Explorer"] > header + div { border-color: var(--ed-rule); padding-block: 0 }
-.ed-run [aria-label="Execution inspector views"] { max-width: 100%; background: transparent; padding: 0; gap: 18px }
-.ed-run [aria-label="Execution inspector views"] [role=tab] { border-radius: 0; background: transparent; color: var(--ed-sub); font-size: 13px; padding: 12px 0; font-weight: 550 }
-.ed-run [aria-label="Execution inspector views"] [aria-selected=true] { color: var(--ed-link); box-shadow: inset 0 -2px var(--ed-link) }
+.ed-run .ed-head { margin-top: 8px }
+.ed-run .ed-title h1 { font-size: clamp(21px, 2.4cqw, 29px) }
+.ed-run-description { margin-top: 5px; color: var(--ed-sub); overflow-wrap: anywhere }
+.ed-run .ed-run-meta { margin: 10px 0 0 }
+.ed-execution-error { margin-top: 10px; color: var(--color-rose-300); max-height: 100px; overflow: auto; overflow-wrap: anywhere }
 @container execution-detail (min-width: 940px) {
   .ed-layout[data-side=true] { grid-template-columns: minmax(0,1fr) minmax(316px,31%) }
   .ed-layout[data-side=false] .ed-side { grid-template-columns: repeat(2,minmax(0,1fr)) }

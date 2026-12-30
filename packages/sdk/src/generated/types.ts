@@ -3954,6 +3954,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare step status, timing and screenshots with the last matching passing run */
+        get: operations["runGetComparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{id}/inspector": {
         parameters: {
             query?: never;
@@ -18877,6 +18894,52 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    runGetComparison: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. When available is false, reason explains why there is no baseline. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        reason?: string;
+                        baselineRunId?: string;
+                        /** Format: date-time */
+                        baselineCreatedAt?: string;
+                        baselineDuration?: number | null;
+                        /** @description Current minus baseline. Null unless both runs completed the same steps. */
+                        durationDeltaMs?: number | null;
+                        regressionCount?: number;
+                        steps?: {
+                            stepIndex: number;
+                            baselineStepIndex: number;
+                            baselineStatus: string;
+                            baselineDuration: number | null;
+                            durationDeltaMs: number | null;
+                            durationDeltaPercent: number | null;
+                            /** @description At least 250 ms and 50% slower than the matching step. */
+                            regression: boolean;
+                            currentImageUrl: string | null;
+                            baselineImageUrl: string | null;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     runGetInspector: {

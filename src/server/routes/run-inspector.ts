@@ -7,8 +7,7 @@ import { requireAuth, requireConnector, type AppEnv } from "../middleware";
 import { requireWorkspacePermission } from "../authorization";
 import { readJsonWithSchema } from "../validation";
 import { captureFlowRevision, changeDefinition, readExecutionDefinition } from "../definitions";
-import { getQualityVerdict } from "../quality-verdict";
-import { sameRunTarget } from "../failure-inbox";
+import { compareRun, passingCandidates } from "../run-comparison";
 import { observationAttachmentSchema, parseEventChunk, persistRunObservation, publicObservationMetadata, readRunObservation, readStepSnapshot } from "../run-observations";
 import { compareSnapshots, evidenceTimeMetadata, type ExecutionEvent, type StepSnapshot } from "../../lib/snapshots";
 import type { FlowStep } from "../../lib/runner/types";
@@ -29,6 +28,12 @@ async function snapshotArtifact(runId: string, workspaceId: string, id: string) 
   if (!artifact) throw new HTTPException(404, { message: "Snapshot not found." });
   return artifact;
 }
+
+runInspectorRoutes.get("/:id/comparison", async (c) => {
+  const run = await ownedRun(c.req.param("id"), c.get("workspaceId"));
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await compareRun(run));
+});
 
 runInspectorRoutes.get("/:id/inspector", async (c) => {
   const run = await ownedRun(c.req.param("id"), c.get("workspaceId"));
@@ -71,11 +76,7 @@ runInspectorRoutes.get("/:id/inspector/snapshots/:snapshotId/compare", async (c)
       try { baseline = await readStepSnapshot(candidate); baselineArtifactId = candidate.id; baselineRunId = run.id; break; } catch { /* Try a retained candidate. */ }
     }
   } else {
-    const candidates = await prisma.run.findMany({ where: { workspaceId: run.workspaceId, flowId: run.flowId, browser: run.browser, deviceProfileKey: run.deviceProfileKey, environmentId: run.environmentId, environment: run.environment, id: { not: run.id }, createdAt: { lt: run.createdAt }, qualityFinalizedAt: { not: null }, status: "passed", quarantined: false }, orderBy: { createdAt: "desc" }, take: 20 });
-    for (const candidate of candidates) {
-      if (!sameRunTarget(run, candidate)) continue;
-      const verdict = await getQualityVerdict(run.workspaceId, candidate.id);
-      if (verdict?.status !== "passed" || verdict.quarantined || verdict.effectiveRunId !== candidate.id) continue;
+    for await (const candidate of passingCandidates(run, { snapshotsOnly: true })) {
       const snapshots = await prisma.artifact.findMany({ where: { runId: candidate.id, workspaceId: run.workspaceId, category: "dom-snapshot" }, orderBy: { createdAt: "desc" } });
       for (const snapshot of snapshots) {
         const meta = publicObservationMetadata(snapshot);

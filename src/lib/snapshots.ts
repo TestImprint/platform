@@ -55,7 +55,7 @@ const safeStyle = (name: string, value: string) => /^[a-zA-Z-]{1,60}$/.test(name
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** Rebuild only passive elements. The opaque sandbox and CSP also forbid requests, scripts and navigation. */
-export function renderSnapshotDocument(snapshot: StepSnapshot, selectedId?: string): string {
+export function renderSnapshotDocument(snapshot: StepSnapshot, selectedId?: string, outline = "#00cde8"): string {
   const byId = new Map(snapshot.nodes.map((node) => [node.id, node]));
   const visited = new Set<string>();
   const render = (id: string, depth = 0): string => {
@@ -67,7 +67,7 @@ export function renderSnapshotDocument(snapshot: StepSnapshot, selectedId?: stri
     if (["html", "body"].includes(tag)) tag = "div";
     const attrs = Object.entries(node.attrs).filter(([key, value]) => safeAttrs.has(key.toLowerCase()) && typeof value === "string").map(([key, value]) => `${key.toLowerCase()}="${escapeHtml(value)}"`).join(" ");
     const style = Object.entries(node.style).filter(([key, value]) => typeof value === "string" && safeStyle(key, value)).map(([key, value]) => `${key}:${value}`).join(";");
-    const highlight = id === selectedId ? ";outline:3px solid #00cde8!important;outline-offset:2px!important" : "";
+    const highlight = id === selectedId ? `;outline:3px solid ${outline}!important;outline-offset:2px!important` : "";
     const content = node.children.map((child) => typeof child === "string" ? escapeHtml(child) : render(child.ref, depth + 1)).join("");
     return `<${tag} ${attrs} data-testimprint-node="${escapeHtml(id)}" style="${escapeHtml(style + highlight)}">${content}${["input", "img", "br", "hr", "col"].includes(tag) ? "" : `</${tag}>`}`;
   };
