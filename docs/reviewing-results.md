@@ -30,30 +30,32 @@ For a device run, also review **Device Lab execution**, its device/OS/app inform
 
 ## Find the first useful failure
 
-Read the **Failed at step…** summary, then inspect **Step Results**. Check the failed action, selector, message, duration, and any retained screenshot. API steps include redacted request/response evidence and assertion outcomes; advanced blocks include child execution details when available.
+The viewer selects the first failed step. Review its message, duration, expected result, and screenshot. Select **Inspect** for the selector and frozen state. **Results** shows available API responses, assertion outcomes, and child actions. Use **Copy step link** to direct another workspace member to this evidence.
 
 If the release gate failed but the steps look successful, return to its reason list. Required accessibility, performance, or visual checks can explain the blocked result. Missing measurements are not evidence that a budget passed.
 
-AI failure analysis can suggest an explanation and next action. Compare it with the captured evidence before changing the test or application. A confidence score is an estimate, not a verified root cause.
+Open **AI investigation** and select **Analyze failure** to request a suggested explanation and next action. Compare it with the captured evidence before changing the test or application. A confidence score is an estimate, not a verified root cause.
 
 ## Inspect snapshots and the timeline
 
-![Snapshot Explorer displaying the changed checkout confirmation, the captured receipt element and assertion review controls](/docs/images/snapshot-explorer.png "Demo workspace captured 2026-11-18. 1 choose the after-click capture; 2 inspect the frozen page; 3 find the receipt element; 4 review an assertion. This is retained evidence from an actual local demo execution.")
+In **Test steps**, choose a step. Switch between **Before**, **After** and **Diff** to see what changed. If the inspector is closed, select **Show inspector**. Use **Find a captured element** or click the preview to inspect an element’s selector, text, attributes, and bounds.
+
+![Snapshot Explorer showing the capture after the Click order step, with the clicked button outlined and its details in the inspector](/docs/images/snapshot-explorer.png "Demo checkout captured 2026-12-30. Choose Before, After or Diff above the preview, then select an element to inspect it. State changes lists what the step altered.")
 
 
-In **Snapshot Explorer**, open **Snapshots**, choose a step, and select its **Before** or **After** capture. Use **Find a captured element** or click the preview to inspect its selector, text, attributes, and bounds. **Fit width**, **Actual size**, zoom, and **Expand preview** help with detailed layouts.
+Use **Fit width** to see the whole page, **Actual size** to check details, or **Expand preview** for more room.
 
 Under **State changes**, choose **Against before state** to inspect the action's observed changes, or **Against last passing run** to compare with compatible passing evidence. A suitable passing capture must exist for the matching target, environment, browser/device cohort, and step. An unavailable comparison is not a matching pass.
 
 The preview reconstructs retained DOM or native hierarchy data. Scripts, requests, and interactions are disabled. External fonts, images, frames, and some content can differ from the original; use screenshots for pixel-level evidence. A native before hierarchy does not imply that a separate before screenshot exists.
 
-Open **Failure timeline** to inspect step boundaries, navigation, console/page errors, requests, API actions, and supported native events. Filter by event type or selected step. When recording timing is available, event times can seek a session video; alignment is approximate.
+Open **Failure timeline** or **Events** to inspect step boundaries, navigation, console/page errors, requests, API actions, and supported native events. Filter by event type or selected step. When recording timing is available, event times can seek a session video; alignment is approximate.
 
 To turn an observed state into a test, select an element and choose **Review assertion**. Check the draft, replace changing literal values with variables where needed, then select **Add assertion to flow**. This creates a definition change. If the source changed meanwhile, refresh and review the draft again. See [Snapshot Explorer and timeline](snapshot-explorer).
 
 ## Compare screenshots and review visual changes
 
-Step visual-difference controls open the retained visual comparison when images are available. For pending decisions, open [Quality Center](/dashboard/quality) → **Visual review** and inspect **Baseline** beside **Current**.
+Use **Compare** to drag between available images or review a matching step from the last passing run. The **Slower** filter flags increases of at least 250 ms and 50% together. Step visual-difference controls open the retained visual comparison when images are available. For pending decisions, open [Quality Center](/dashboard/quality) → **Visual review** and inspect **Baseline** beside **Current**.
 
 Choose **Approve baseline** only when the new appearance is expected: this accepts the change and promotes the current image as its comparison baseline. Choose **Reject** for an unexpected change. Review each affected step; approving an image does not excuse a functional failure or a missing required scan.
 

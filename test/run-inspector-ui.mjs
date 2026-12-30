@@ -1,3 +1,5 @@
+import { verifyRunReview } from "./workflow/run-review-ui.mjs";
+import { verifyRunLayout } from "./workflow/run-layout-ui.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -97,14 +99,16 @@ try {
   const screenshot = async (name) => { if (process.env.UI_SCREENSHOT_DIR) { await mkdir(process.env.UI_SCREENSHOT_DIR, { recursive: true }); await page.screenshot({ path: join(process.env.UI_SCREENSHOT_DIR, name), fullPage: true, animations: "disabled" }); } };
   async function mobileFits(name) { await page.setViewportSize({ width: 390, height: 844 }); await page.waitForFunction(() => !document.querySelector("aside") || document.querySelector("aside").getBoundingClientRect().right <= 1); const dimensions = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth, overflowing: [...document.querySelectorAll("main *")].filter((element) => { const box = element.getBoundingClientRect(); return box.width && box.right > innerWidth + 1 && getComputedStyle(element).position !== "fixed"; }).slice(0, 8).map((element) => ({ tag: element.tagName, className: element.className, text: element.textContent.slice(0, 60) })) })); assert(dimensions.width <= dimensions.viewport + 1, `${name} overflow: ${JSON.stringify(dimensions)}`); await screenshot(`${name}-mobile.png`); await page.setViewportSize({ width: 1440, height: 1000 }); }
   await page.goto(`${origin}/dashboard/runs/${failing.id}`);
-  const explorer = page.getByRole("region", { name: "Snapshot Explorer", exact: true }); await explorer.getByRole("heading", { name: "Snapshot Explorer", exact: true }).waitFor(); await explorer.getByText("4 captures", { exact: true }).waitFor();
+  const explorer = page.getByRole("region", { name: "Snapshot Explorer", exact: true }); await expect(explorer.getByRole("heading", { name: "Click confirm", exact: true })).toBeVisible(); await explorer.getByText("4 captures", { exact: true }).waitFor();
   const preview = explorer.locator('iframe[title="Captured DOM preview"]'); await preview.waitFor(); assert.equal(await preview.getAttribute("sandbox"), ""); assert.equal(await preview.getAttribute("referrerpolicy"), "no-referrer");
   await page.waitForFunction(() => document.querySelector('iframe[title="Captured DOM preview"]')?.srcdoc.includes("Payment declined"));
   const document = await preview.getAttribute("srcdoc"); assert(document.includes("script-src 'none'")); assert(document.includes("connect-src 'none'")); assert(!document.includes("https://capture-attacker.invalid")); assert(!document.includes("onerror=")); assert(!document.includes("onclick=")); assert(!document.includes("javascript:"));
   assert.equal(await preview.evaluate((frame) => { try { return !!frame.contentWindow.document; } catch (error) { return error.name !== "SecurityError"; } }), false, "captured document must have an opaque origin");
   await explorer.getByRole("button", { name: "Step 1 before snapshot", exact: true }).click(); await page.waitForFunction(() => document.querySelector('iframe[title="Captured DOM preview"]')?.srcdoc.includes("Waiting for payment"));
   await explorer.getByRole("button", { name: "Step 1 after snapshot", exact: true }).click(); await page.waitForFunction(() => document.querySelector('iframe[title="Captured DOM preview"]')?.srcdoc.includes("Payment declined"));
-  await explorer.getByRole("button", { name: "Step 2 after snapshot", exact: true }).click(); await page.waitForFunction(() => document.querySelector('iframe[title="Captured DOM preview"]')?.srcdoc.includes("No receipt")); await explorer.getByRole("button", { name: "Step 1 after snapshot", exact: true }).click();
+  await explorer.getByRole("button", { name: "Next step", exact: true }).click(); await page.waitForFunction(() => document.querySelector('iframe[title="Captured DOM preview"]')?.srcdoc.includes("No receipt")); await explorer.getByRole("button", { name: "Previous step", exact: true }).click();
+  await expect(explorer.getByRole("button", { name: "Step 1 after snapshot", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(explorer.getByRole("button", { name: "Hide inspector", exact: true })).toBeVisible();
   await explorer.getByLabel("Find a captured element", { exact: true }).fill("#receipt"); await explorer.getByRole("list", { name: "Captured element tree", exact: true }).getByRole("button", { name: /#receipt.*Payment declined/ }).click(); await explorer.getByRole("heading", { name: "Element inspector", exact: true }).waitFor();
   await explorer.getByText("~1 changed", { exact: true }).waitFor();
   await explorer.getByLabel("Snapshot comparison", { exact: true }).selectOption("passing"); const baselineLink = explorer.getByRole("link", { name: "View matching passing run ↗", exact: true }); await baselineLink.waitFor(); assert.equal(await baselineLink.getAttribute("href"), `/dashboard/runs/${passing.id}`); await explorer.getByText("− Order confirmed", { exact: true }).waitFor(); await explorer.getByText("+ Payment declined", { exact: true }).waitFor();
@@ -130,7 +134,7 @@ try {
     await expect(capturedFrame.getByText("Payment declined", { exact: true })).toBeVisible();
     const toolsBounds = await studioTools.boundingBox(), previewBounds = await studioCanvas.boundingBox();
     assert(toolsBounds && previewBounds);
-    if (width >= 1536) {
+    if (width >= 1440) {
       assert(toolsBounds.x >= previewBounds.x + previewBounds.width, "wide studio places inspection tools to the right of the canvas");
       const beforeWidth = previewBounds.width;
       await explorer.getByRole("button", { name: "Hide inspector", exact: true }).click();
@@ -148,9 +152,14 @@ try {
     let darkPixels = 0;
     for (let index = 0; index < nodePixels.data.length; index += 4) if (nodePixels.data[index] < 80 && nodePixels.data[index + 1] < 80 && nodePixels.data[index + 2] < 80 && nodePixels.data[index + 3] > 0) darkPixels++;
     assert(darkPixels > 20, `${width}px captured checkout message must paint text rather than a blank canvas`);
-    await verdict.evaluate((element) => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top + 180));
     await expect(verdict).toHaveCSS("position", "sticky");
-    await expect.poll(() => verdict.evaluate((element) => Math.abs(element.getBoundingClientRect().top - parseFloat(getComputedStyle(element).top)))).toBeLessThan(2);
+    if (width === 390) await verdict.evaluate((element) => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top + 180));
+    else {
+      // On a desktop viewport the evidence panes scroll, so the verdict never leaves.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const shell = await explorer.boundingBox(); assert(shell.y + shell.height <= 1080, `the evidence area fits at ${width}: ${JSON.stringify(shell)}`);
+    }
+    if (width === 390) await expect.poll(() => verdict.evaluate((element) => Math.abs(element.getBoundingClientRect().top - parseFloat(getComputedStyle(element).top)))).toBeLessThan(2);
     const context = await verdict.evaluate((element) => ({ top: element.getBoundingClientRect().top, offset: parseFloat(getComputedStyle(element).top), bottom: element.getBoundingClientRect().bottom, text: element.textContent }));
     assert.equal(context.offset, width === 390 ? 56 : 0, "verdict clears the actual mobile toolbar and uses the desktop top edge");
     assert(context.bottom < (width === 390 ? 844 : 1080), "verdict remains in the visible viewport while investigating");
@@ -165,7 +174,7 @@ try {
   await explorer.getByLabel("Snapshot zoom", { exact: true }).selectOption("fit");
   await expect(selectedElement()).toBeVisible();
   if (process.env.UI_SCREENSHOT_DIR) await writeFile(join(process.env.UI_SCREENSHOT_DIR, "studio-measurements.json"), JSON.stringify(studioMeasurements, null, 2));
-  await explorer.getByRole("tab", { name: "Failure timeline", exact: true }).click(); const timeline = explorer.getByRole("list", { name: "Execution timeline", exact: true }); await timeline.getByText("Payment request failed", { exact: true }).waitFor();
+  await explorer.getByRole("button", { name: "Failure timeline", exact: true }).click(); const timeline = explorer.getByRole("list", { name: "Execution timeline", exact: true }); await timeline.getByText("Payment request failed", { exact: true }).waitFor();
   await explorer.locator("video").evaluate((video) => { window.__inspectorMediaEvents = []; for (const type of ["loadedmetadata", "loadeddata", "canplay", "seeking", "seeked"]) video.addEventListener(type, () => window.__inspectorMediaEvents.push({ type, time: video.currentTime, seekable: [...Array(video.seekable.length)].map((_, i) => [video.seekable.start(i), video.seekable.end(i)]) })); });
   await timeline.getByRole("button", { name: "Seek session video to 0.30s", exact: true }).click();
   await page.waitForFunction(() => { const video = document.querySelector('section[aria-label="Snapshot Explorer"] video'); return video?.readyState >= 2 && !video.seeking && Math.abs(video.currentTime - .2) < .04; });
@@ -174,16 +183,32 @@ try {
   await explorer.getByLabel("Timeline event filter", { exact: true }).selectOption("errors"); await explorer.getByText("3 events", { exact: true }).waitFor(); assert.equal(await timeline.getByText("Receipt lookup skipped", { exact: true }).count(), 0);
   await explorer.getByLabel("Timeline event filter", { exact: true }).selectOption("all"); await explorer.getByLabel("Selected step only", { exact: true }).check(); await explorer.getByText("4 events", { exact: true }).waitFor(); assert.equal(await timeline.getByText("Receipt lookup skipped", { exact: true }).count(), 0);
   await screenshot("run-inspector-timeline-desktop.png"); await mobileFits("run-inspector-timeline");
-  await explorer.getByRole("tab", { name: "Snapshots", exact: true }).click(); await explorer.getByLabel("Captured assertion type", { exact: true }).selectOption("text_equals"); await explorer.getByRole("button", { name: "Review assertion", exact: true }).click(); await explorer.getByRole("heading", { name: "Review captured assertion", exact: true }).waitFor(); assert.equal(JSON.parse((await prisma.flow.findUniqueOrThrow({ where: { id: flow.id } })).steps).length, 2, "review does not mutate a flow");
+  await explorer.getByRole("button", { name: "Inspect", exact: true }).click(); await explorer.getByLabel("Captured assertion type", { exact: true }).selectOption("text_equals"); await explorer.getByRole("button", { name: "Review assertion", exact: true }).click(); await explorer.getByRole("heading", { name: "Review captured assertion", exact: true }).waitFor(); assert.equal(JSON.parse((await prisma.flow.findUniqueOrThrow({ where: { id: flow.id } })).steps).length, 2, "review does not mutate a flow");
   await explorer.getByRole("button", { name: "Add assertion to flow", exact: true }).click(); await explorer.getByText("Assertion added beside its source step. Future runs use the new flow revision.", { exact: true }).waitFor(); const changed = JSON.parse((await prisma.flow.findUniqueOrThrow({ where: { id: flow.id } })).steps); assert.equal(changed.length, 3); assert.equal(changed[0].id, "checkout"); assert.equal(changed[1].selector, "#receipt"); assert.equal(changed[1].assertion_type, "text_equals"); assert.equal(changed[1].value, "Payment declined"); assert.equal(changed[2].id, "receipt");
   await explorer.getByRole("button", { name: "Review assertion", exact: true }).click(); await explorer.getByRole("button", { name: "Add assertion to flow", exact: true }).click(); await explorer.getByText("The flow changed since this capture. Review the assertion draft against the latest flow before adding it.", { exact: true }).waitFor(); assert.equal(JSON.parse((await prisma.flow.findUniqueOrThrow({ where: { id: flow.id } })).steps).length, 3);
   assert.deepEqual(external, [], "captured scripts/styles/resources must not make external requests"); assert.equal(await page.evaluate(() => window.__capturedScriptExecuted === true), false);
+  await explorer.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(explorer.getByLabel("Compare against")).toHaveValue("states");
+  await expect(explorer.getByRole("slider", {name:"Drag to compare evidence"})).toBeVisible();
+  await expect(explorer.locator('iframe[title="Before"]')).toHaveAttribute("sandbox", "");
+  await expect(explorer.locator('iframe[title="After"]')).toHaveAttribute("sandbox", "");
+  await explorer.getByRole("button", {name:"AI investigation"}).click();
+  const analysisPath = "**/api/runs/"+failing.id+"/analyze";
+  await page.route(analysisPath, route => route.fulfill({json:{
+    category:"environment", model:"fixture", confidence:0.75, summary:"Review the unavailable test service.",
+    evidence:"The request failed.", suggestedAction:"Check the test service."
+  }}));
+  await explorer.getByRole("button", {name:"Analyze failure"}).click();
+  await expect(explorer.getByText("Review the unavailable test service.")).toBeVisible();
+  await page.unroute(analysisPath);
+  await verifyRunLayout({page, prisma, workspace, owner, browser, runBase, origin, freezeFlowDefinition, capturePageSnapshot, persistRunObservation});
+  await verifyRunReview({page, prisma, runBase, workspace, origin, writeStepScreenshot, PNG, screenshot});
   const nativeStep = { id: "native-confirm", action: "mobile", selector: "", tag_name: "", timestamp: 0, source: "mobile", url: "", mobile: { command: "tap", selector: { using: "id", value: "com.example:id/confirm" } } };
   const nativeFlow = await prisma.flow.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "Native capture investigation", source: "mobile", steps: JSON.stringify([nativeStep]), stepCount: 1 } }); const nativeFrozen = await freezeFlowDefinition(prisma, workspace.id, nativeFlow.id, owner.id);
   const nativeRun = await prisma.run.create({ data: { ...runBase, ...nativeFrozen, flowId: nativeFlow.id, status: "passed", targetUrl: "native://fixture", deviceProfileKey: "mobile:inspector-ui", mobileTarget: JSON.stringify({ schemaVersion: 1, deviceId: "archived-fixture", deviceKind: "physical", platform: "android", driver: "appium", mode: "native", deviceName: "Native fixture phone", platformVersion: "15", options: {}, cohortKey: "mobile:inspector-ui" }), mobileResult: JSON.stringify({ actualDevice: { platformName: "Android" } }) } });
   const nativePng = new PNG({ width: 390, height: 844 }); nativePng.data.fill(160); const stored = await writeStepScreenshot(workspace.id, nativeRun.id, 0, PNG.sync.write(nativePng)); await prisma.stepResult.create({ data: { runId: nativeRun.id, stepIndex: 0, stepId: nativeStep.id, action: "mobile", selector: "", status: "passed", duration: 100, screenshotPath: stored.relPath } });
   for (const phase of ["before", "after"]) { const snapshot = captureNativeSnapshot(`<hierarchy><android.widget.Button resource-id="com.example:id/confirm" text="${phase === "before" ? "Confirm" : "Confirmed"}" bounds="[20,30][350,90]"/></hierarchy>`, { stepIndex: 0, stepId: nativeStep.id, phase, elapsedMs: phase === "before" ? 10 : 100, viewport: { width: 390, height: 844 } }); await persistRunObservation(nativeRun.id, workspace.id, "native-ui-claim", { category: "dom-snapshot", mimeType: "application/json", fileName: `native-${phase}.json`, encoding: "utf8", stepIndex: 0, stepId: nativeStep.id, data: JSON.stringify(snapshot), redacted: true }, [], (action) => prisma.$transaction(action)); }
-  await page.goto(`${origin}/dashboard/runs/${nativeRun.id}`); const nativeExplorer = page.getByRole("region", { name: "Snapshot Explorer", exact: true }); await nativeExplorer.getByText("2 captures", { exact: true }).waitFor(); const nativeImage = nativeExplorer.getByRole("img", { name: "Native step screenshot", exact: true }); await nativeImage.waitFor(); await nativeImage.evaluate((image) => image.decode()); await nativeExplorer.getByLabel("Find a captured element", { exact: true }).fill("com.example:id/confirm"); await nativeExplorer.getByRole("list", { name: "Captured element tree", exact: true }).getByRole("button", { name: /com.example:id\/confirm.*Confirmed/ }).click(); await nativeExplorer.getByLabel("Captured assertion type", { exact: true }).selectOption("visible"); await nativeExplorer.getByRole("button", { name: "Review assertion", exact: true }).click(); await nativeExplorer.getByRole("heading", { name: "Review captured assertion", exact: true }).waitFor(); await screenshot("run-inspector-native-desktop.png"); await mobileFits("run-inspector-native");
+  await page.goto(`${origin}/dashboard/runs/${nativeRun.id}`); const nativeExplorer = page.getByRole("region", { name: "Snapshot Explorer", exact: true }); await nativeExplorer.getByText("2 captures", { exact: true }).waitFor(); const nativeImage = nativeExplorer.getByRole("img", { name: "Native step screenshot", exact: true }); await nativeImage.waitFor(); await nativeImage.evaluate((image) => image.decode()); await nativeExplorer.getByRole("button", { name:"Inspect",exact:true }).click(); await nativeExplorer.getByLabel("Find a captured element", { exact: true }).fill("com.example:id/confirm"); await nativeExplorer.getByRole("list", { name: "Captured element tree", exact: true }).getByRole("button", { name: /com.example:id\/confirm.*Confirmed/ }).click(); await nativeExplorer.getByLabel("Captured assertion type", { exact: true }).selectOption("visible"); await nativeExplorer.getByRole("button", { name: "Review assertion", exact: true }).click(); await nativeExplorer.getByRole("heading", { name: "Review captured assertion", exact: true }).waitFor(); await screenshot("run-inspector-native-desktop.png"); await mobileFits("run-inspector-native");
   const wideFlow = await prisma.flow.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "Wide desktop checkout investigation", steps: JSON.stringify([steps[0]]), stepCount: 1 } });
   const wideFrozen = await freezeFlowDefinition(prisma, workspace.id, wideFlow.id, owner.id);
   const wideRun = await prisma.run.create({ data: { ...runBase, ...wideFrozen, flowId: wideFlow.id, status: "passed" } });
@@ -198,7 +223,7 @@ try {
   await page.frameLocator('iframe[title="Captured DOM preview"]').getByText("Ready for review", { exact: true }).waitFor({ state: "visible" });
   await page.waitForFunction(() => { const frame = document.querySelector('iframe[title="Captured DOM preview"]'); return frame && new DOMMatrixReadOnly(getComputedStyle(frame).transform).a >= .65; });
   const wideBounds = await wideExplorer.boundingBox(); const canvasBounds = await canvas.boundingBox();
-  assert(wideBounds.width >= 1700, `wide desktop inspector should use available room: ${wideBounds.width}`); assert(canvasBounds.width >= 1200, `wide desktop canvas should stay readable: ${canvasBounds.width}`); assert(canvasBounds.height >= 800, `wide desktop canvas should use available height: ${canvasBounds.height}`);
+  assert(wideBounds.width >= 1700, `wide desktop inspector should use available room: ${wideBounds.width}`); assert(canvasBounds.width >= 1200, `wide desktop canvas should stay readable: ${canvasBounds.width}`); assert(canvasBounds.height >= Math.floor(canvasBounds.width * 1080 / 1920), `wide desktop canvas should show the whole captured viewport: ${canvasBounds.width}x${canvasBounds.height}`);
   assert.equal(await wideExplorer.getByLabel("Snapshot zoom", { exact: true }).inputValue(), "fit"); await screenshot("run-inspector-wide-fit.png");
   await wideExplorer.getByLabel("Snapshot zoom", { exact: true }).selectOption("100");
   await page.waitForFunction(() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('iframe[title="Captured DOM preview"]')).transform).a === 1);

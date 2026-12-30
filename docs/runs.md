@@ -55,17 +55,18 @@ Automatic retries and finalization are published atomically. Cloud workers hold 
 
 Open any run from the dashboard for:
 
-- **Header** - status, duration, browser, environment, target URL, runner type
-- **Release gate** - shared verdict, pending or failed checks, retry count, and a link to the final retry's evidence
-- **Failed step** banner - for failed runs, jumps you to the offending step with screenshot and error message
-- **Step list** - every step with status, duration, and (for failures) selector and error
+- **Header** - status, duration, steps passed, gate, attempt, browser, environment, target URL, runner type
+- **Release gate** - appears as its own section when the gate failed, the test is quarantined, there was more than one attempt, or a check needs attention. It lists the reasons and links to the final retry's evidence
+- **Run timeline** - one segment per step, sized by duration. Select a segment to open its step. Skipped steps are narrow stubs
+- **Failed runs** open on the first failed step, with the message, expected value and captured actual value at the top of the inspector
+- **Test steps** groups actions and checks with status and duration. Use **Compare** for screenshots and timing changes. **Copy step link** points teammates to a specific step.
 - **Healing suggestions** - any heals proposed during the run, ready to approve / reject
 - **AI analysis** - see [AI analysis](#ai-analysis) below
 - **Share link** - see [Share links](#share-links)
 
 ## AI analysis
 
-For failed runs, you can request AI failure analysis using the configured AI provider. It reads available failure context and produces:
+For failed runs, open **AI investigation** and select **Analyze failure** to request an analysis from the configured AI provider. It reads available failure context and produces:
 
 - **Root cause** - what likely went wrong (selector drift, timing, missing data, etc.)
 - **Suggested fixes** - concrete next steps
@@ -93,7 +94,7 @@ The healing queue at `/dashboard/healing` collects pending suggestions across th
 
 Failed browser steps can include an inline **Screenshot at failure**. Supported visual captures are also retained through the authenticated artifact/image store and can include current, baseline, and difference images. Capture availability depends on the runner, step, privacy rules, and retention; a successful or healed step can still have visual or structural evidence.
 
-Use **Snapshot Explorer** for retained before/after DOM or native hierarchy captures and the **Failure timeline** for correlated events. These are separate from pixel screenshots and a flow's authoring replay. Older runs and imported results may not have these captures. See [Snapshot Explorer and timeline](snapshot-explorer).
+Use **Inspect** for retained before/after DOM or native hierarchy captures. Open **Failure timeline** or **Events** for correlated events. These are separate from pixel screenshots and a flow's authoring replay. Older runs and imported results may not have these captures. See [Snapshot Explorer and timeline](snapshot-explorer).
 
 ## Run analytics
 
