@@ -73,8 +73,9 @@ async function checkUpdateNotice(context, origin, output) {
       if (version === "invalid") return route.fulfill({ contentType: "text/html", body: "<html>Sign in</html>" });
       const response = await route.fetch();
       let body = await response.text();
-      if (version === "script") body = body.replace(/src="\/assets\/index-[^"]+\.js"/, 'src="/assets/index-NEWBUILD.js"');
-      if (version === "style") body = body.replace(/href="\/assets\/index-[^"]+\.css"/, 'href="/assets/index-NEWSTYLE.css"');
+      // The entry script's name changes with the app's code and its main stylesheet.
+      if (version === "next") body = body.replace(/src="\/assets\/index-[^"]+\.js"/, 'src="/assets/index-NEWBUILD.js"');
+      if (version === "later") body = body.replace(/src="\/assets\/index-[^"]+\.js"/, 'src="/assets/index-LATERBUILD.js"');
       await route.fulfill({ response, body });
     });
     await Promise.all([page.waitForResponse(probe), page.goto(url)]);
@@ -91,7 +92,7 @@ async function checkUpdateNotice(context, origin, output) {
     }
 
     await draft.fill(title);
-    version = "script";
+    version = "next";
     await page.clock.fastForward(121_000);
     await expect(notice).toContainText("A new version is ready");
     await expect(draft).toBeFocused();
@@ -116,7 +117,7 @@ async function checkUpdateNotice(context, origin, output) {
     version = "current";
     await page.clock.fastForward(121_000);
     await expect(notice).toBeHidden();
-    version = "script";
+    version = "next";
     await page.clock.fastForward(121_000);
     await expect(notice).toBeVisible();
     await button("Remind me later").click();
@@ -127,7 +128,7 @@ async function checkUpdateNotice(context, origin, output) {
     await expect(notice).toBeVisible();
     await button("Remind me later").click();
     await page.setViewportSize({ width: 320, height: 568 });
-    version = "style";
+    version = "later";
     await page.clock.fastForward(6_000);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(notice).toBeVisible();
@@ -146,7 +147,7 @@ async function checkUpdateNotice(context, origin, output) {
     await expect(draft).toHaveValue("");
     await expect(page).toHaveURL(url);
     await expect(notice).toBeHidden();
-    console.log("App update UI passed for polling, manual checks, stale CSS, snooze, outage recovery, unsaved drafts, mobile layout and explicit reload.");
+    console.log("App update UI passed for polling, manual checks, successive builds, snooze, outage recovery, unsaved drafts, mobile layout and explicit reload.");
   } finally {
     await isolated.close();
   }
