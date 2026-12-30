@@ -57,6 +57,7 @@ jobs:
           DATABASE_URL=file:./ci.db npm run db:migrate
       - run: npx playwright install --with-deps chromium
       - run: npm run check
+      - run: npm run test:ui
       - run: npm run test:ui:security
       - run: npm run test:ui:inspector
       - run: npm run test:ui:csp
