@@ -1,3 +1,4 @@
+import { waitForVerdict } from "../../../verification.js";
 import type { TestImprintClient } from "../client.js";
 import type {
   Run,
@@ -75,22 +76,10 @@ export class RunsResource {
     id: string,
     opts: { timeoutMs?: number; pollIntervalMs?: number; onUpdate?: (run: RunDetail) => void } = {},
   ): Promise<RunDetail> {
-    const timeoutMs = opts.timeoutMs ?? 5 * 60_000;
-    const pollIntervalMs = opts.pollIntervalMs ?? 2_000;
-    const start = Date.now();
-    let last: RunDetail | null = null;
-    while (true) {
-      const run = await this.get(id);
-      if (opts.onUpdate && (!last || last.status !== run.status || JSON.stringify(last.qualityVerdict) !== JSON.stringify(run.qualityVerdict))) {
-        opts.onUpdate(run);
-      }
-      last = run;
-      if (!run.qualityVerdict) throw new Error("Server did not return a quality verdict. Upgrade TestImprint before waiting on a release gate.");
-      if (run.qualityVerdict.terminal) return run;
-      if (Date.now() - start > timeoutMs) {
-        throw new Error(`Timed out waiting for run ${id} after ${timeoutMs}ms`);
-      }
-      await new Promise((r) => setTimeout(r, pollIntervalMs));
-    }
+    return waitForVerdict<RunDetail>(
+      id, opts.timeoutMs ?? 5 * 60_000, opts.pollIntervalMs ?? 2_000,
+      remaining => this.client.request("GET", `/api/runs/${encodeURIComponent(id)}`, { timeoutMs: remaining }),
+      opts.onUpdate,
+    );
   }
 }

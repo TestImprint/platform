@@ -44,7 +44,7 @@ import { closeWebAuthn } from "../browser-cloud/webauthn";
 import { openBrowserCloudTarget, recordBrowserCloudSession, reconcileBrowserCloudRun } from "../../server/browser-cloud";
 import { connectBrowserStack, readBrowserStackSession } from "../browser-cloud/browserstack";
 import { createRunObserver } from "./run-observability";
-import { createSecurityCollector } from "../security-policy";
+import { createRunSecurityCollector } from "./security-coverage";
 import { observeSecurityDocuments } from "./security-documents";
 
 let activeClaim: { runId: string; token: string } | null = null;
@@ -303,7 +303,7 @@ async function main() {
   const cloudTarget=run.browserCloudTarget?openBrowserCloudTarget(run.browserCloudTarget):undefined;
   let allPassed = true;
   const qualityPolicy = definition?.qualityPolicy ?? await getQualityPolicy(run.workspaceId);
-  const security = createSecurityCollector(qualityPolicy);
+  const security = createRunSecurityCollector(qualityPolicy, run.flowId);
   let finishSecurity: ReturnType<typeof observeSecurityDocuments> | undefined;
   let metrics: Record<string, unknown> = { required: qualityPolicy.performanceEnabled || executionOverrides.performance === true };
   let accessibility: Record<string, unknown> = { required: qualityPolicy.accessibilityEnabled || executionOverrides.accessibility === true };

@@ -4,9 +4,11 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { prisma } from "../db";
+import { verifyInteractiveSession } from "../auth";
 import { requireAuth, type AppEnv } from "../middleware";
 import { requireWorkspacePermission } from "../authorization";
 import { captureTestCaseRevision } from "../definitions";
+import { readReleaseSecurity, releaseSecurityInput } from "../release-security";
 import { readJsonWithSchema } from "../validation";
 import { launchSuiteRuns, SuiteRunLaunchError } from "../suite-runner";
 import {
@@ -65,22 +67,72 @@ releaseRoutes.get("/:id", requireAuth, async (c) => c.json(await getReleaseDetai
 releaseRoutes.patch("/:id", requireAuth, write, async (c) => {
   const workspaceId = c.get("workspaceId");
   const release = await requireRelease(workspaceId, c.req.param("id"));
-  const body = await readJsonWithSchema(c, releaseSchema.partial());
-  await checkedProject(c, body.projectId);
+  const { securityGate, expectedUpdatedAt, ...body } = await readJsonWithSchema(c, releaseSchema.partial().extend({
+    securityGate: releaseSecurityInput.optional(),
+    expectedUpdatedAt: z.string().datetime().optional(),
+  }));
+  const settingGate = securityGate !== undefined;
   const moveOnly = body.projectId !== undefined && Object.keys(body).length === 1;
-  if (!moveOnly && (["released", "archived"].includes(release.status) || body.status === "released")) requireManager(c.get("workspacePermissions"));
+  if (settingGate || body.status === "released" || (!moveOnly && ["released", "archived"].includes(release.status))) {
+    const session = c.get("isApiKey") ? null : await verifyInteractiveSession(c);
+    if (!session || session.userId !== c.get("userId")) {
+      throw new HTTPException(403, { message: "Sign in to manage release approval or security requirements." });
+    }
+    requireManager(c.get("workspacePermissions"));
+  }
+  if (expectedUpdatedAt !== undefined && Date.parse(expectedUpdatedAt) !== release.updatedAt.getTime()) {
+    throw new HTTPException(409, { message: "The release changed. Refresh and review it again." });
+  }
+  if (settingGate && Object.keys(body).length) throw new HTTPException(400, { message: "Save security requirements separately from other release changes." });
+  await checkedProject(c, body.projectId);
   if (!moveOnly && ["released", "archived"].includes(release.status) && body.status !== "active" && body.status !== "archived") throw new HTTPException(409, { message: "Reopen the release before editing it." });
-  if (body.status === "released" && !(await getReleaseDetail(workspaceId, release.id)).readiness.ready) throw new HTTPException(409, { message: "Every selected test and active requirement must have current passing evidence." });
+  const securityError = "A passing security report for the release commit is required.";
+  if (body.status === "released") {
+    const detail = await getReleaseDetail(workspaceId, release.id);
+    if (detail.securityGate && detail.securityGate.status !== "passed") throw new HTTPException(409, { message: securityError });
+    if (!detail.readiness.ready) throw new HTTPException(409, { message: "Every selected test and active requirement must have current passing evidence." });
+  }
+  const fields = settingGate ? {
+    securityCommitSha: securityGate?.commitSha ?? null, securityReportId: securityGate?.reportId ?? null,
+  } : {};
   await prisma.$transaction(async tx => {
+    // Check the exact pinned report again in the write transaction and fence
+    // concurrent gate edits or approvals against the revision we reviewed.
+    if (settingGate || body.status === "released") {
+      const gate = await readReleaseSecurity({ ...release, ...fields }, tx);
+      if (body.status === "released" && gate && gate.status !== "passed") throw new HTTPException(409, { message: securityError });
+      if (settingGate && gate?.reportId && !gate.report) {
+        throw new HTTPException(400, { message: "Choose a security report from this workspace with the exact release commit." });
+      }
+    }
     await auditProjectUpdate(tx, c, "release", release, body.projectId);
-    await tx.release.updateMany({ where: { id: release.id, workspaceId }, data: { ...body, ...(body.targetDate !== undefined ? { targetDate: body.targetDate ? new Date(body.targetDate) : null } : {}) } });
+    const result = await tx.release.updateMany({
+      where: {
+        id: release.id, workspaceId, status: release.status, updatedAt: release.updatedAt,
+        securityCommitSha: release.securityCommitSha, securityReportId: release.securityReportId,
+      },
+      data: { ...body, ...fields, ...(body.targetDate !== undefined ? { targetDate: body.targetDate ? new Date(body.targetDate) : null } : {}) },
+    });
+    if (!result.count) throw new HTTPException(409, { message: "The release changed. Refresh and review it again." });
+    if (settingGate || (body.status === "released" && release.securityCommitSha)) {
+      const prior = { commitSha: release.securityCommitSha, reportId: release.securityReportId };
+      await tx.auditEvent.create({ data: {
+        workspaceId, actorId: c.get("userId"), targetType: "release", targetId: release.id,
+        action: settingGate ? "release.security.changed" : "release.security.approved",
+        metadata: JSON.stringify(settingGate ? { prior, next: securityGate } : prior),
+      } });
+    }
   });
   return c.json(await getReleaseDetail(workspaceId, release.id));
 });
 releaseRoutes.delete("/:id", requireAuth, write, async (c) => {
   const release = await requireRelease(c.get("workspaceId"), c.req.param("id"));
-  if (release.status !== "draft" || await prisma.testPlan.count({ where: { releaseId: release.id } }) || await prisma.requirement.count({ where: { releaseId: release.id } })) throw new HTTPException(409, { message: "Only empty draft releases can be deleted. Archive this release to retain its evidence." });
-  await prisma.release.delete({ where: { id: release.id } });
+  const deleted = await prisma.release.deleteMany({ where: {
+    id: release.id, workspaceId: release.workspaceId, updatedAt: release.updatedAt,
+    status: "draft", securityCommitSha: null, securityReportId: null,
+    testPlans: { none: {} }, requirements: { none: {} },
+  } });
+  if (!deleted.count) throw new HTTPException(409, { message: "Only empty draft releases without security requirements can be deleted. Archive this release to retain its evidence." });
   return c.body(null, 204);
 });
 

@@ -6,7 +6,7 @@ import { prisma } from "./db";
 import { isHosted } from "./deployment";
 import { requestRunDataCleanup } from "./managed-data";
 import { releaseMobileRunLease } from "./device-lab";
-import { claimNextRun, expireRunClaim, recoverExpiredRunClaims, runWorkerConcurrency, clearRunClaimData, type RunClaim } from "./run-queue";
+import { MAX_DISPATCH_ATTEMPTS, claimNextRun, expireRunClaim, recoverExpiredRunClaims, runWorkerConcurrency, clearRunClaimData, type RunClaim } from "./run-queue";
 
 const POLL_MS = 300;
 let pollTimer: NodeJS.Timeout | null = null;
@@ -58,9 +58,18 @@ function pollQueue(): Promise<void> {
       const { emitRunCompleted } = await import("./events/hooks");
       await emitRunCompleted(runId);
     });
-    const pending = await prisma.run.count({ where: { executionMode: "cloud", status: "pending", qualityFinalizedAt: null } });
+    // An empty SQLite UPDATE still takes a writer lock. Recover expired
+    // leases first, then bound this poll to its snapshot of unclaimed work.
+    // The atomic claim remains authoritative if other workers race us.
+    const pending = await prisma.run.count({
+      where: {
+        executionMode: "cloud", status: "pending", qualityFinalizedAt: null,
+        workerClaimToken: null, dispatchAttempts: { lt: MAX_DISPATCH_ATTEMPTS },
+      },
+    });
+    if (!pending) return;
     const capacity = await fleetCapacity(pending) ?? runWorkerConcurrency();
-    while (accepting && children.size < capacity && !(await updateMaintenanceActive())) {
+    for (let i = 0; i < pending && accepting && children.size < capacity && !(await updateMaintenanceActive()); i++) {
       const claim = await claimNextRun();
       if (!claim) break;
       if (!accepting) { await expireRunClaim(claim.runId, claim.token); break; }
@@ -72,13 +81,17 @@ function pollQueue(): Promise<void> {
   return pollInFlight;
 }
 
-export function startRunQueueWorker(): void {
+export function isRunQueueWorkerEnabled(): boolean {
+  return accepting;
+}
+
+export function startRunQueueWorker(): Promise<void> | undefined {
   if (isHosted() || process.env.RUN_QUEUE_WORKER_DISABLED === "1" || pollTimer) return;
   accepting = true;
   pollTimer = setInterval(() => void pollQueue(), POLL_MS);
   pollTimer.unref();
-  void pollQueue();
   console.log(`[run-queue] database worker started (concurrency ${runWorkerConcurrency()})`);
+  return pollQueue();
 }
 
 export async function stopRunQueueWorker(): Promise<void> {

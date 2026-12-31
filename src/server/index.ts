@@ -18,9 +18,10 @@ const [
   { startRunQueueWorker, stopRunQueueWorker },
   { startArtifactRetention, stopArtifactRetention },
   { closeRedis },
-  { prisma },
+  { disconnectDatabase },
   { startQualityLabWorker, stopQualityLabWorker },
   { startDataStreamWorker, stopDataStreamWorker },
+  { startSecurityScanScheduler, stopSecurityScanScheduler },
 ] = await Promise.all([
   import("@hono/node-server"),
   import("./app"),
@@ -35,6 +36,7 @@ const [
   import("./db"),
   import("./quality-lab"),
   import("./data-streams"),
+  import("./security-scan-schedules"),
 ]);
 
 validateServerConfig();
@@ -55,13 +57,23 @@ if (!isHosted()) {
   if (process.env.TESTIMPRINT_UPDATE_DIR) (server as Server).requestTimeout = 2 * 60 * 60 * 1000;
   attachCloudRecorder(server as Server);
   attachElementPicker(server as Server);
-  startRunQueueWorker();
-  startQualityLabWorker();
-  startDataStreamWorker();
 }
-startSuiteScheduler();
-startHealthWatchdog();
-startArtifactRetention();
+
+// A restored copy can already contain overdue work. Decide before starting
+// any timers, including workers that poll immediately on startup.
+if (!isHosted() && process.env.TESTIMPRINT_RESTORE_MODE === "1") {
+  console.log("[server] Restore rehearsal mode active. Background workers and schedulers are disabled.");
+} else {
+  if (!isHosted()) {
+    startRunQueueWorker();
+    startQualityLabWorker();
+    startSecurityScanScheduler();
+    startDataStreamWorker();
+  }
+  startSuiteScheduler();
+  startHealthWatchdog();
+  startArtifactRetention();
+}
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
@@ -69,12 +81,13 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   console.log(`[server] ${signal} received; shutting down`);
   stopSuiteScheduler();
+  stopSecurityScanScheduler();
   stopHealthWatchdog();
   await stopRunQueueWorker();
   stopArtifactRetention();
   await Promise.allSettled([stopQualityLabWorker(), stopDataStreamWorker()]);
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.allSettled([prisma.$disconnect(), closeRedis(), shutdownTelemetry()]);
+  await Promise.allSettled([disconnectDatabase(), closeRedis(), shutdownTelemetry()]);
 }
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

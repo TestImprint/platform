@@ -21,7 +21,7 @@ const program = new Command();
 program
   .name("testimprint")
   .description("TestImprint command-line interface")
-  .version("0.2.0")
+  .version("1.0.0-rc.9")
   .option("--api <url>", "Override the TestImprint API URL");
 
 // Commander consumes the root --api option even when it appears after a subcommand.

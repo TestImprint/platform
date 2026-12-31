@@ -1,3 +1,4 @@
+import { validReceipt } from "../../../verification.js";
 import { readFileSync, statSync } from "node:fs";
 import { stdin } from "node:process";
 import { createApiClient } from "../api.js";
@@ -32,6 +33,8 @@ export async function importCommand(source: string, opts: { project?: string; ap
   if (opts.reportId) payload.reportId = opts.reportId;
   if (opts.generationId) payload.generationId = opts.generationId;
   const result = await client.request<{ placement?: { adoptedTests: number; testsInOtherProjects: number; adoptedSuite: boolean }; imported: number; framework: string; duplicate?: boolean; reportId?: string; runs: Array<{ id: string; title: string }> }>("/api/import", { method: "POST", body: JSON.stringify(payload) });
+  if (!validReceipt(result, payload.reportId, Array.isArray(payload.results) ? payload.results.length : undefined))
+    throw new Error("Server did not confirm the report and its imported runs.");
   success(`${result.duplicate ? "Already imported" : "Imported"} ${result.imported} test(s) as ${result.framework}.`);
   if (result.placement && payload.projectName) info(`Project: ${result.placement.adoptedTests} unassigned tests adopted, ${result.placement.testsInOtherProjects} kept in other projects.`);
   if (result.reportId) info(`Report: ${result.reportId}`);

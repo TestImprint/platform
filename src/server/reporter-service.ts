@@ -3,6 +3,7 @@ import { canonicalizeReportProvenance } from "../lib/reports/provenance";
 import { createHash } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { prisma } from "./db";
+import { reportTransaction, reserveSnapshotBytes } from "./report-store";
 import { stableJson, freezeFlowDefinition, freezeRunEnvironment, readExecutionDefinition } from "./definitions";
 import { finalizeQualityIntelligence } from "./quality-intelligence";
 import { getQualityVerdict } from "./quality-verdict";
@@ -74,6 +75,7 @@ async function importDestination(tx: Prisma.TransactionClient, workspaceId: stri
 
 export async function ingestReport(workspaceId: string, userId: string, input: NormalizedReport) {
   if (!REPORT_FRAMEWORKS.has(input.framework)) throw new HTTPException(400, { message: "Unsupported report framework." });
+  if (!input.results.length) throw new HTTPException(400, { message: "A report must contain at least one test result." });
   if (new Set(input.results.map((test) => test.testId)).size !== input.results.length) throw new HTTPException(400, { message: "Each result must have a unique test ID within a report." });
   if (input.results.reduce((sum, test) => sum + Math.max(1, test.steps?.length ?? 0), 0) > 20_000) throw new HTTPException(400, { message: "A report may contain at most 20000 steps." });
   const contentHash = createHash("sha256").update(stableJson(input)).digest("hex");
@@ -96,11 +98,12 @@ export async function ingestReport(workspaceId: string, userId: string, input: N
   const environment = generation?.environmentSnapshot ? await loadEnvironmentContext(prisma, null, generation.environmentSnapshot) : null;
   const report = sanitizeReport(input, environment?.secretValues);
   try {
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await reportTransaction(async (tx) => {
       const placement = await importDestination(tx, workspaceId, userId, input, report.suiteName);
       const { suiteId, projectId, newTestProjectId } = placement;
       const { results: _results, ...metadata } = report;
       const imported = await tx.importedReport.create({ data: { workspaceId, createdById: userId, framework: report.framework, format: report.format, reportId: report.reportId, contentHash, suiteId, metadata: JSON.stringify(metadata), summary: JSON.stringify(summaryDto(report)) } });
+      let snapshotBytes = 0;
       for (const test of report.results) {
         if (generation) test.properties = [...(test.properties || []), { name: "testimprint.generationId", value: input.generationId! }, { name: "testimprint.bundleHash", value: generation.bundleHash || "" }, { name: "testimprint.bundleEdited", value: String(Boolean(generation.edited)) }];
         let flowId: string;
@@ -134,18 +137,22 @@ export async function ingestReport(workspaceId: string, userId: string, input: N
         const duration = test.duration == null ? null : Math.round(test.duration);
         const finishedAt = new Date();
         const status = test.status === "timedOut" ? "failed" : test.status;
-        const run = await tx.run.create({ data: { ...frozen, workspaceId, userId, flowId, suiteId, suiteBatchId: `import:${imported.id}`, importedReportId: imported.id, externalTestId: test.testId, importMetadata: JSON.stringify(test), targetUrl, browser: generation?.browser || report.browser || "external", environment: report.environment || "ci", triggerSource: "import", executionMode: "external", environmentSnapshot: generation?.environmentSnapshot ?? await freezeRunEnvironment(tx, workspaceId), status, duration, maxAttempts: 1, createdAt: new Date(finishedAt.getTime() - (duration ?? 0)), finishedAt, metrics: JSON.stringify({ required: Boolean(policy.performanceEnabled), ...(generation && !generation.includePlatformPolicies && policy.requireVisualApproval ? { executionError: "External action export does not include platform visual approval evidence." } : {}) }), accessibility: JSON.stringify({ required: Boolean(policy.accessibilityEnabled) }) } });
+        const environmentSnapshot = generation?.environmentSnapshot ?? await freezeRunEnvironment(tx, workspaceId);
+        snapshotBytes = reserveSnapshotBytes(snapshotBytes, frozen.executionDefinition, environmentSnapshot);
+        const run = await tx.run.create({ data: { ...frozen, workspaceId, userId, flowId, suiteId, suiteBatchId: `import:${imported.id}`, importedReportId: imported.id, externalTestId: test.testId, importMetadata: JSON.stringify(test), targetUrl, browser: generation?.browser || report.browser || "external", environment: report.environment || "ci", triggerSource: "import", executionMode: "external", environmentSnapshot, status, duration, maxAttempts: 1, createdAt: new Date(finishedAt.getTime() - (duration ?? 0)), finishedAt, metrics: JSON.stringify({ required: Boolean(policy.performanceEnabled), ...(generation && !generation.includePlatformPolicies && policy.requireVisualApproval ? { executionError: "External action export does not include platform visual approval evidence." } : {}) }), accessibility: JSON.stringify({ required: Boolean(policy.accessibilityEnabled) }) } });
         const steps = test.steps?.length ? test.steps : [{ title: test.title, action: "external_test", status: status === "error" ? "failed" : status, duration: duration ?? undefined, errorMessage: test.errorMessage || test.errorStack || test.issues?.map((issue) => issue.message || issue.text).filter(Boolean).join("\n") }];
         await tx.stepResult.createMany({ data: steps.map((step, index) => ({ runId: run.id, stepIndex: index, stepId: `external_${index}`, action: step.action || "external_test", selector: step.selector || step.title || test.title, status: step.status || "passed", errorMessage: step.errorMessage, duration: step.duration == null ? null : Math.round(step.duration) })) });
         await finalizeQualityIntelligence(run.id, tx);
         await tx.run.update({ where: { id: run.id }, data: { qualityFinalizedAt: new Date() } });
         for (const snapshot of generation ? definition.testCases : []) {
-          if (await tx.testCase.findFirst({ where: { id: snapshot.id, workspaceId } })) await tx.testCaseResult.create({ data: { testCaseId: snapshot.id, runId: run.id, workspaceId, userId, status, definitionRevisionId: snapshot.definitionRevisionId, definitionSnapshot: snapshot.definitionSnapshot, notes: `External ${report.framework} result; report ${report.reportId}` } });
+          if (!await tx.testCase.findFirst({ where: { id: snapshot.id, workspaceId } })) continue;
+          snapshotBytes = reserveSnapshotBytes(snapshotBytes, snapshot.definitionSnapshot);
+          await tx.testCaseResult.create({ data: { testCaseId: snapshot.id, runId: run.id, workspaceId, userId, status, definitionRevisionId: snapshot.definitionRevisionId, definitionSnapshot: snapshot.definitionSnapshot, notes: `External ${report.framework} result; report ${report.reportId}` } });
         }
       }
       await tx.importedReport.update({ where: { id: imported.id }, data: { metadata: JSON.stringify({ ...metadata, placement }), status: "completed", completedAt: new Date() } });
       return imported.id;
-    }, { timeout: 120_000, maxWait: 15_000 });
+    });
     const record = await lookup();
     if (!record || record.id !== created) throw new Error("Report transaction did not persist.");
     for (const run of record.runs) await emitRunCompleted(run.id).catch((error: unknown) => console.error("[reports] Completion notification failed", error));

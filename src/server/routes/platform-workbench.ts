@@ -8,6 +8,7 @@ import { prisma } from "../db";
 import { readiness } from "../observability";
 import { readJsonWithSchema } from "../validation";
 import { recoverExpiredRunClaims } from "../run-queue";
+import { isRunQueueWorkerEnabled } from "../run-launcher";
 import { emitRunCompleted } from "../events/hooks";
 import { expireMobileLeases } from "../device-lab";
 import { recoverDataStreamJobs } from "../data-streams";
@@ -36,7 +37,7 @@ platformWorkbenchRoutes.get("/health", async (c) => {
     { id: "connectors", name: "Private connectors", state: stale.length ? "attention" : connectors.some((item) => item.active) ? "healthy" : "optional", message: stale.length ? `${stale.length} active connectors have stale heartbeats.` : connectors.some((item) => item.active) ? "Active connector heartbeats are current." : "No private connectors configured.", href: "/dashboard/locations" },
     { id: "delivery", name: "Integration delivery", state: deliveries.some((item) => ["dead", "dead_letter", "failed"].includes(item.status) && item._count.id) ? "attention" : "healthy", message: "Durable delivery status and replay are available in Operations.", href: "/dashboard/platform?tab=operations" },
   ];
-  return c.json({ checkedAt: now, ready: items.every((item) => !["attention", "unavailable"].includes(item.state)), items, runs: Object.fromEntries(runs.map((item) => [item.status, item._count.id])), deliveries: Object.fromEntries(deliveries.map((item) => [item.status, item._count.id])), connectors, devices, latestFailures: latestFailures.map((item) => ({ ...item, targetUrl: redactSnapshotText(item.targetUrl) })), workerEnabled: process.env.RUN_QUEUE_WORKER_DISABLED !== "1" });
+  return c.json({ checkedAt: now, ready: items.every((item) => !["attention", "unavailable"].includes(item.state)), items, runs: Object.fromEntries(runs.map((item) => [item.status, item._count.id])), deliveries: Object.fromEntries(deliveries.map((item) => [item.status, item._count.id])), connectors, devices, latestFailures: latestFailures.map((item) => ({ ...item, targetUrl: redactSnapshotText(item.targetUrl) })), workerEnabled: isRunQueueWorkerEnabled() });
 });
 platformWorkbenchRoutes.post("/recover", requireWorkspacePermission("operations:manage"), async (c) => {
   const { action } = await readJsonWithSchema(c, z.object({ action: z.enum(["execution-claims", "data-jobs", "device-leases"]) }).strict());

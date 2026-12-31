@@ -123,7 +123,7 @@ export class TestImprintClient {
   async request<T = unknown>(
     method: string,
     path: string,
-    init: { body?: unknown; query?: Record<string, unknown>; headers?: Record<string, string>; responseType?: "json" | "text" | "bytes"; maxBytes?: number } = {},
+    init: { body?: unknown; query?: Record<string, unknown>; headers?: Record<string, string>; responseType?: "json" | "text" | "bytes"; maxBytes?: number; timeoutMs?: number } = {},
   ): Promise<T> {
     const url = this.buildUrl(path, init.query);
     const headers = new Headers({ Accept: "application/json", ...(init.headers || {}) });
@@ -135,9 +135,12 @@ export class TestImprintClient {
       reqInit.body = JSON.stringify(init.body);
     }
 
-    const controller = this.timeoutMs > 0 ? new AbortController() : null;
+    // A caller's remaining poll budget can shorten the configured request timeout.
+    const timeout = init.timeoutMs === undefined ? this.timeoutMs :
+      this.timeoutMs > 0 ? Math.min(this.timeoutMs, init.timeoutMs) : init.timeoutMs;
+    const controller = timeout > 0 ? new AbortController() : null;
     if (controller) reqInit.signal = controller.signal;
-    const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeout) : null;
 
     try {
       const response = await this.fetchImpl(url, reqInit);
@@ -163,7 +166,7 @@ export class TestImprintClient {
       return body as T;
     } catch (error) {
       if (error instanceof TestImprintError) throw error;
-      if (controller?.signal.aborted || error instanceof Error && error.name === "AbortError") throw new TestImprintError(0, `Request timed out after ${this.timeoutMs}ms`);
+      if (controller?.signal.aborted || error instanceof Error && error.name === "AbortError") throw new TestImprintError(0, `Request timed out after ${timeout}ms`);
       throw new TestImprintError(0, error instanceof Error ? error.message : String(error));
     } finally { if (timer) clearTimeout(timer); }
   }

@@ -40,6 +40,10 @@ export function isFlakyHistory(history: Array<{ status: string }>, threshold: nu
 }
 
 export async function getQualityPolicy(workspaceId: string, db: Pick<Prisma.TransactionClient, "qualityPolicy"> = prisma) {
+  // Keep the common read path out of SQLite's write transaction. Retain
+  // the upsert for concurrent first use of a workspace.
+  const existing = await db.qualityPolicy.findUnique({ where: { workspaceId } });
+  if (existing) return existing;
   return db.qualityPolicy.upsert({
     where: { workspaceId },
     update: {},

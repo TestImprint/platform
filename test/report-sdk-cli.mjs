@@ -20,6 +20,17 @@ async function cli(args, input) { const child = spawn(process.execPath, [resolve
 try {
   const owner = await prisma.user.create({ data: { email: "owner@report-sdk.test", password: "unused", workspace: "Reports" } }); const workspace = await prisma.workspace.create({ data: { name: "Reports", slug: "report-sdk", ownerId: owner.id } }); await prisma.workspaceMember.create({ data: { workspaceId: workspace.id, userId: owner.id, role: "owner" } }); apiKey = `qvk_${randomBytes(24).toString("hex")}`; await prisma.apiKey.create({ data: { workspaceId: workspace.id, userId: owner.id, name: "SDK test", tokenHash: hashOpaqueToken(apiKey), prefix: apiKey.slice(0, 12), scopes: '["*"]' } });
   const client = new TestImprintClient({ apiUrl: origin, apiKey }); const xml = '<testsuites name="SDK report suite"><testsuite name="Feature"><testcase name="passes" classname="ApiTest" time="0.01"/><testcase name="not configured" classname="ApiTest"><skipped message="Optional feature"/></testcase></testsuite></testsuites>';
+  // Empty shards must leave their report IDs available for corrected output.
+  await assert.rejects(client.imports.junit('<testsuite name="Empty" tests="0"/>', {
+    framework: "pest", reportId: "ci-sdk-1", suiteName: "SDK report suite",
+  }), error => error instanceof TestImprintError && error.status === 400 && /at least one test result/.test(error.message));
+  const empty = await cli(["import", "-", "--format", "json", "--report-id", "json-cli-1"],
+    JSON.stringify({ framework: "junit", suiteName: "Empty", results: [] }));
+  assert.equal(empty.code, 1);
+  assert.match(empty.stderr, /at least one test result/);
+  assert.equal(await prisma.importedReport.count(), 0);
+  assert.equal(await prisma.suite.count(), 0);
+  assert.equal(await prisma.run.count(), 0);
   const imported = await client.imports.junit(xml, { framework: "pest", reportId: "ci-sdk-1", suiteName: "SDK report suite" }); assert.equal(imported.imported, 2); assert.equal(imported.framework, "pest");
   const reports = await client.reports.listImports(); assert(reports.items.some((item) => item.reportId === "ci-sdk-1")); const skipped = await prisma.run.findFirstOrThrow({ where: { importedReportId: reports.items.find((item) => item.reportId === "ci-sdk-1").id, status: "skipped" } }); assert.equal(parseJUnitXml(await client.reports.runJUnit(skipped.id)).results[0].status, "skipped");
   const file = join(directory, "pest.xml"); await writeFile(file, xml); const uploaded = await cli(["import", file, "--framework", "pest", "--report-id", "ci-cli-2", "--suite", "SDK report suite"]); assert.equal(uploaded.code, 0, uploaded.stderr); assert.match(uploaded.stdout, /Imported2|Imported 2/);
@@ -52,6 +63,40 @@ try {
   assert.match(missing.stderr,/Checkout/);
   assert.equal((await client.projects.move({projectId:null, suiteIds:[suite.id]})).moved.suites,1);
   assert.equal((await client.projects.delete(project.id)).moved.tests,2);
+  // Simulate a worker finishing after the route reads details but before it
+  // computes the verdict. Do this on both a root run and the requested retry.
+  const data = { workspaceId: workspace.id, userId: owner.id, flowId: flow.id, targetUrl: "https://app.example.test", maxAttempts: 2 };
+  const root = await prisma.run.create({ data: { ...data, status: "failed", qualityFinalizedAt: new Date() } });
+  for (const retry of [false, true]) {
+    const pending = await prisma.run.create({ data: {
+      ...data, status: "running", ...(retry && { attempt: 2, retryOfId: root.id }),
+    } });
+    const read = prisma.run.findFirst;
+    let completed = false;
+    prisma.run.findFirst = async args => {
+      const row = await read(args);
+      if (row?.id === pending.id && args.include?.stepResults && !completed) {
+        completed = true;
+        await prisma.run.update({ where: { id: pending.id }, data: {
+          status: "passed", finishedAt: new Date(), qualityFinalizedAt: new Date(),
+        } });
+      }
+      return row;
+    };
+    try {
+      const states = [];
+      const final = await client.runs.waitFor(pending.id, {
+        timeoutMs: 5000, pollIntervalMs: 1,
+        onUpdate: row => states.push([row.status, row.qualityVerdict.status]),
+      });
+      assert.equal(completed, true);
+      assert.deepEqual(states, [["running", "pending"], ["passed", "passed"]]);
+      assert.equal(final.qualityVerdict.rootRunId, retry ? root.id : pending.id);
+      assert.equal(final.qualityVerdict.effectiveRunId, pending.id);
+    } finally {
+      prisma.run.findFirst = read;
+    }
+  }
   const short = new TestImprintClient({ apiUrl: origin, timeoutMs: 30 }); await assert.rejects(short.request("GET", "/__sdk_slow", { responseType: "text" }), (error) => error instanceof TestImprintError && /timed out/.test(error.message)); await assert.rejects(client.request("GET", "/__sdk_big", { responseType: "bytes", maxBytes: 1000 }), /exceeds1000|exceeds 1000/);
   console.log("Report SDK/CLI passed: actual authenticated imports, duplicate identity, skipped XML, explicit batch export/stdout/files, overwrite guards, JSON autodetection, binary project ZIP, body timeout and byte bounds.");
 } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); await prisma.$disconnect(); await rm(directory, { recursive: true, force: true }); }

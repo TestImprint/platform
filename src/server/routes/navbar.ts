@@ -117,12 +117,24 @@ async function activeRuns(workspaceId: string) {
 }
 
 type Notification = {
-  id: string; kind: "failure" | "mention" | "assignment" | "approval";
+  id: string; kind: "security" | "failure" | "mention" | "assignment" | "approval";
   title: string; detail: string; href: string; createdAt: Date;
 };
 const limit = 5;
 const newest = (a: Notification, b: Notification) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id);
 const recent = (items: Notification[]) => items.sort(newest).slice(0, limit);
+
+async function failedReports(workspaceId: string): Promise<Notification[]> {
+  const rows = await prisma.labRecord.findMany({
+    where: { workspaceId, kind: "security-report", status: "failed", createdAt: { gte: new Date(Date.now() - 7 * 86400000) } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit,
+    select: { id: true, name: true, createdAt: true },
+  });
+  return rows.map(row => ({
+    kind: "security", id: "security:" + row.id, title: row.name, detail: "Security report failed its threshold",
+    href: "/dashboard/security?report=" + encodeURIComponent(row.id), createdAt: row.createdAt,
+  }));
+}
 
 async function recentFailures(workspaceId: string): Promise<Notification[]> {
   const since = new Date(Date.now() - 7 * 86400000);
@@ -160,7 +172,7 @@ async function mentions(workspaceId: string, userId: string): Promise<Notificati
 }
 
 async function assignments(workspaceId: string, userId: string) {
-  const [records, failures, plans] = await Promise.all([
+  const [records, failures, plans, security] = await Promise.all([
     prisma.$queryRaw<Array<{ id: string; title: string; caseId: string | null; updatedAt: Date }>>`
       SELECT t.id, coalesce(c.title, t.name) AS title, c.id AS caseId, t.updatedAt
       FROM "LabRecord" t LEFT JOIN "TestCase" c ON t.kind = ${kinds.card}
@@ -186,9 +198,24 @@ async function assignments(workspaceId: string, userId: string) {
       select: { id: true, updatedAt: true, testPlan: { select: { id: true, name: true } } },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: limit,
     }),
+    prisma.$queryRaw<Array<{ id: string; title: string; reportId: string; position: string; updatedAt: Date }>>`
+      SELECT d.id, r.name AS title, r.id AS reportId, d.updatedAt,
+        CAST(json_extract(CASE WHEN json_valid(d.data) THEN d.data END, '$.index') AS TEXT) AS position
+      FROM "LabRecord" d INNER JOIN "LabRecord" r
+        ON r.id = d.parentId AND r.workspaceId = d.workspaceId AND r.kind = 'security-report'
+      WHERE d.workspaceId = ${workspaceId} AND d.kind = ${TEAM_KINDS.defect}
+        AND d.status IN ('open', 'in_progress')
+        AND json_extract(CASE WHEN json_valid(d.data) THEN d.data END, '$.assigneeId') = ${userId}
+      ORDER BY d.updatedAt DESC, d.id LIMIT ${limit}
+    `,
   ]);
 
   return recent([
+    ...security.filter(row => /^(0|[1-9]\d?)$/.test(row.position)).map((row): Notification => ({
+      kind: "assignment", id: "security-defect:" + row.id, title: row.title, createdAt: row.updatedAt,
+      detail: "Security defect assigned to you",
+      href: "/dashboard/security?report=" + encodeURIComponent(row.reportId) + "&finding=" + row.position,
+    })),
     ...records.map((row): Notification => ({
       kind: "assignment", id: "task:" + row.id, title: row.title, createdAt: row.updatedAt,
       detail: row.caseId ? "Case assigned to you" : "Task assigned to you",
@@ -258,11 +285,11 @@ async function approvals(workspaceId: string, userId: string, permissions: reado
 navbarRoutes.get("/activity", async c => {
   const workspaceId = c.get("workspaceId"), userId = c.get("userId");
   if (c.req.query("runsOnly") === "1") return c.json(await activeRuns(workspaceId));
-  const [activity, failures, assigned, comments, pending] = await Promise.all([
+  const [activity, failures, assigned, comments, pending, reports] = await Promise.all([
     activeRuns(workspaceId), recentFailures(workspaceId), assignments(workspaceId, userId),
-    mentions(workspaceId, userId), approvals(workspaceId, userId, c.get("workspacePermissions")),
+    mentions(workspaceId, userId), approvals(workspaceId, userId, c.get("workspacePermissions")), failedReports(workspaceId),
   ]);
-  const notifications = [...failures, ...assigned, ...comments, ...pending].sort(newest)
+  const notifications = [...failures, ...assigned, ...comments, ...pending, ...reports].sort(newest)
     .map(row => ({ ...row, title: notificationLabel(row.title).slice(0, 240) }));
   return c.json({ ...activity, notifications });
 });

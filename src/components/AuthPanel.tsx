@@ -1,33 +1,53 @@
 import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { platformSource } from "@/lib/platform-source";
 import BrandLogo from "./BrandLogo";
+import { useTheme } from "./ThemeProvider";
+import Icon from "./navbar/Icon";
+import { AuthIcon } from "./AuthControls";
+import "./auth.css";
 
 export default function AuthPanel({ title, subtitle, children }: {
   title: string;
   subtitle: string;
   children: ReactNode;
 }) {
+  const { resolved, toggle } = useTheme();
+  const switchTheme = resolved === "light" ? "Switch to dark mode" : "Switch to light mode";
+
   return (
-    <main className="dark relative flex min-h-dvh items-center justify-center overflow-clip bg-obsidian px-4 py-8 text-slate-200 selection:bg-cyan-500/30">
-      <div className="page-noise" />
-      <div className="hero-orb top-[-10rem] left-[-10rem]" style={{ background: "radial-gradient(circle, rgba(6,182,212,0.15) 0%, transparent 60%)" }} />
-      <div className="hero-orb bottom-[-10rem] right-[-10rem]" style={{ background: "radial-gradient(circle, rgba(139,92,246,0.15) 0%, transparent 60%)" }} />
-      <div className="panel relative w-full max-w-md p-6 sm:p-8">
-        <BrandLogo className="mx-auto mb-5 h-9 sm:h-10" />
-        <h1 className="font-display mb-2 text-center text-3xl font-bold tracking-tight text-white">
-          {title}
-        </h1>
-        <p className="break-words text-center text-sm text-slate-400">{subtitle}</p>
-        {children}
-        <div className="mt-5 text-center text-xs text-slate-400">
-          <a className="underline underline-offset-4 hover:text-white" href={platformSource} target="_blank" rel="noreferrer">
-            TestImprint source code
-          </a>
-          <span aria-hidden="true"> · </span>
-          <a className="underline underline-offset-4 hover:text-white" href="/license.txt" target="_blank" rel="noreferrer">
-            AGPL-3.0-only
-          </a>
+    <main className="auth-page" data-theme={resolved}>
+      <aside className="auth-brand" aria-label="TestImprint">
+        <BrandLogo className="auth-logo" />
+        <div className="auth-art" aria-hidden="true" />
+        <div className="auth-intro">
+          <p className="auth-tagline">Every test.<br /><span>One clear view.</span></p>
+          <p>Plan manual tests, automate browser checks, and review results in one workspace.</p>
         </div>
+      </aside>
+      <div className="auth-content">
+        <header className="auth-header">
+          <BrandLogo surface={resolved} className="auth-mobile-logo" />
+          <Link to="/docs" target="_blank" rel="noreferrer" className="auth-docs">
+            <Icon name="doc" />
+            <span className="auth-docs-long">Documentation</span>
+            <span className="auth-docs-short">Docs</span>
+            <AuthIcon name="outward" />
+          </Link>
+          <button type="button" onClick={toggle} className="auth-theme" aria-label={switchTheme} title={switchTheme}>
+            <AuthIcon name={resolved === "light" ? "moon" : "sun"} />
+          </button>
+        </header>
+        <section className="auth-panel" aria-labelledby="auth-title">
+          <h1 id="auth-title">{title}</h1>
+          <p className="auth-subtitle">{subtitle}</p>
+          {children}
+          <p className="auth-legal">
+            <a href={platformSource} target="_blank" rel="noreferrer">TestImprint source code</a>
+            <span aria-hidden="true"> · </span>
+            <a href="/license.txt" target="_blank" rel="noreferrer">AGPL-3.0-only</a>
+          </p>
+        </section>
       </div>
     </main>
   );

@@ -16,7 +16,7 @@ function SignUpPage() {
   const policy = useSignupPolicy();
   if (!policy.data) {
     return <AuthPanel title="Create your account" subtitle={policy.isError ? "Unable to check registration settings." : "Checking registration…"}>
-      {policy.isError && <button className="mt-4 w-full text-cyan-300" onClick={() => void policy.refetch()}>Try again</button>}
+      {policy.isError && <button className="auth-primary mt-4" onClick={() => void policy.refetch()}>Try again</button>}
     </AuthPanel>;
   }
   const Form = policy.data.hosted ? HostedAccountForm : SignUpForm;
@@ -27,10 +27,11 @@ function SignUpPage() {
       </InvitationPanel>
     );
   }
+  const subtitle = policy.data.hosted
+    ? "TestImprint Cloud is in private beta. Use your approved email or open your team’s invitation link."
+    : "We’ll set up your personal workspace.";
   return (
-    <AuthPanel title="Create your account" subtitle={policy.data.hosted
-      ? "TestImprint Cloud is in private beta. Use your approved email or open your team’s invitation link."
-      : "We’ll create a personal workspace for you."}>
+    <AuthPanel title="Create your account" subtitle={subtitle}>
       <Form />
     </AuthPanel>
   );

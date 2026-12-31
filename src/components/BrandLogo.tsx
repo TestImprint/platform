@@ -1,6 +1,6 @@
 import { useTheme } from "./ThemeProvider";
 
-/** Navigation and sign-in surfaces stay dark even with a light system theme. */
+/** The navigation and desktop brand panel stay dark in both themes. */
 export default function BrandLogo({ className = "", surface = "dark" }: {
   className?: string;
   surface?: "light" | "dark";

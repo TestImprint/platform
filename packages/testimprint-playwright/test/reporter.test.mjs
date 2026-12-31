@@ -24,7 +24,8 @@ function capture(t, handler) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     calls.push({ url: String(url), ...opts });
-    return handler?.(calls.length) ?? Response.json({ imported: JSON.parse(opts.body).results.length });
+    const payload = JSON.parse(opts.body);
+    return handler?.(calls.length) ?? Response.json({ imported: payload.results.length, reportId: payload.reportId });
   });
   return calls;
 }
@@ -39,7 +40,7 @@ test("real Playwright retry in two projects yields two final results with both a
     const payload = JSON.parse(Buffer.concat(chunks));
     reports.push({ url: req.url, authorization: req.headers.authorization, payload });
     res.writeHead(201, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ imported: payload.results.length }));
+    res.end(JSON.stringify({ imported: payload.results.length, reportId: payload.reportId }));
   });
   await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
@@ -86,7 +87,7 @@ test("real Playwright retry in two projects yields two final results with both a
 test("upload retry after ambiguous failure preserves the exact body and report ID", async t => {
   const calls = capture(t, n => {
     if (n === 1) throw new Error("connection lost after receipt");
-    return Response.json({ imported: 1, duplicate: true });
+    return Response.json({ imported: 1, reportId: "ci:4", duplicate: true });
   });
   const reporter = new Reporter({ ...config, apiUrl: config.apiUrl + "/api/import/", reportId: "ci:4" });
   reporter.onTestEnd(spec(), result());
@@ -132,6 +133,14 @@ test("debug works without a key, keeps diagnostics private and never contacts th
   assert.equal(calls.length, 0);
   assert.match(log.mock.calls[0].arguments[0], /1 failed/);
   assert.ok(!JSON.stringify(log.mock.calls).includes("Error details"));
+});
+
+test("strict mode requires the server to confirm the uploaded report ID", async t => {
+  capture(t, n => Response.json({ imported: 1, reportId: n === 1 ? undefined : "other" }));
+  const reporter = new Reporter({ ...config, reportId: "ci:5" });
+  reporter.onTestEnd(spec(), result());
+  assert.deepEqual(await reporter.onEnd(finished), { status: "failed" });
+  assert.deepEqual(await reporter.onEnd(finished), { status: "failed" });
 });
 
 test("strict mode rejects partial or invalid uploads and preserves existing test failures", async t => {

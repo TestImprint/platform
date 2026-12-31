@@ -1,8 +1,9 @@
+import { validRun } from "../../../verification.js";
 import { projectQuery } from "./projects.js";
 import { createApiClient } from "../api.js";
 import { resolveConfig } from "../config.js";
 import { error, info, statusColor, table } from "../output.js";
-import { waitForRun } from "./runs.js";
+import { timeoutSeconds, waitForRun } from "./runs.js";
 
 type FlowSummary = {
   id: string;
@@ -76,6 +77,7 @@ export async function flowsRunCommand(
     process.exit(1);
   }
 
+  const timeoutMs = opts.wait ? timeoutSeconds(opts.timeout ?? "300") : 0;
   const payload: Record<string, unknown> = {
     browser: opts.browser ?? "chromium",
   };
@@ -84,14 +86,14 @@ export async function flowsRunCommand(
   if (opts.location) payload.locationId = opts.location;
 
   const run = await client.request<{ id: string; status: string }>(
-    `/api/flows/${flowId}/run`,
+    `/api/flows/${encodeURIComponent(flowId)}/run`,
     { method: "POST", body: JSON.stringify(payload) },
   );
 
+  if (!validRun(run)) throw new Error("Flow dispatch did not return a run ID.");
   info(`Run ${run.id} dispatched (status: ${statusColor(run.status)}).`);
 
   if (opts.wait) {
-    const timeoutMs = (parseInt(opts.timeout ?? "300") || 300) * 1000;
     const final = await waitForRun(client, run.id, timeoutMs);
     info(`Quality: ${statusColor(final.qualityVerdict.status)} (${final.qualityVerdict.attempts} attempt(s)) ${final.qualityVerdict.reasons.join(", ")}`);
     if (final.qualityVerdict.status !== "passed") {

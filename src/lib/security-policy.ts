@@ -5,6 +5,9 @@ export const SECURITY_CHECKS = [
   { id: "csp", label: "Content Security Policy", description: "Require a nonempty Content-Security-Policy header on documents. Report-only headers do not count.", scope: "document" },
   { id: "referrer", label: "Referrer policy", description: "Require an explicit, nonempty Referrer-Policy header on documents.", scope: "document" },
   { id: "hsts", label: "Strict transport security", description: "Require HTTPS and a Strict-Transport-Security header with a positive max-age.", scope: "all" },
+  { id: "framing", label: "Frame restrictions", description: "Require CSP frame-ancestors 'none' or 'self'. If absent, require X-Frame-Options DENY or SAMEORIGIN.", scope: "document" },
+  { id: "coop", label: "Opener isolation", description: "Require Cross-Origin-Opener-Policy: same-origin on documents. Report-only headers do not count.", scope: "document" },
+  { id: "no-store", label: "Prevent response storage", description: "For sensitive flows, require Cache-Control: no-store without must-understand on every response.", scope: "all" },
 ] as const;
 export type SecurityCheck = typeof SECURITY_CHECKS[number]["id"];
 export type SecurityMode = "off" | "report" | "enforce";
@@ -12,17 +15,27 @@ export const DEFAULT_SECURITY_CHECKS: SecurityCheck[] = ["https", "nosniff", "cs
 export const SECURITY_MODES = ["off", "report", "enforce"] as const;
 export const VULNERABILITY_THRESHOLDS = ["report", "critical", "high", "moderate", "low"] as const;
 export type VulnerabilityThreshold = typeof VULNERABILITY_THRESHOLDS[number];
+// Runner v3 missed queries on redirects. Earlier HAR scopes ignored bodies.
+export const RESPONSE_SCOPE_VERSION = 4;
+export const HAR_SCOPE_VERSION = 4;
 export type SecurityReport = {
   mode: Exclude<SecurityMode, "off">;
   status: "passed" | "failed" | "unavailable";
   documents: number;
   apiResponses: number;
+  observedScope?: string;
+  scopeVersion?: typeof RESPONSE_SCOPE_VERSION;
   checks: { id: SecurityCheck; passed: number; failed: number; unavailable: number }[];
 };
 type Policy = { securityMode?: string; securityChecks?: string | readonly string[] };
 type Kind = "document" | "api";
 export type SecurityCollector = {
-  observe(kind: Kind, url: string, headers: Record<string, string>): void;
+  observe(kind: Kind, url: string, headers: Record<string, string>, request?: {
+    method: string;
+    stepId?: string;
+    // Only true when all requests in the redirect chain were free of queries and bodies.
+    comparable: boolean;
+  }): void;
   unavailable(kind: Kind): void;
   report(): SecurityReport;
 };
@@ -42,12 +55,46 @@ function documentOnly(id: SecurityCheck) {
   return SECURITY_CHECKS.find(check => check.id === id)?.scope === "document";
 }
 
+function restrictsFraming(csp: string, frameOptions: string) {
+  // Each enforced policy applies independently. Within a policy the first
+  // instance wins. Any enforced frame-ancestors overrides X-Frame-Options.
+  let hasAncestors = false;
+  for (const policy of csp.split(",")) {
+    const directive = policy.split(";").map(value => value.trim())
+      .find(value => /^frame-ancestors(?:\s|$)/i.test(value));
+    if (!directive) continue;
+    hasAncestors = true;
+    if (/^frame-ancestors\s+'(?:none|self)'$/i.test(directive)) return true;
+  }
+  return !hasAncestors && /^(?:deny|sameorigin)$/i.test(frameOptions);
+}
+
+function forbidsStorage(cacheControl: string) {
+  // Commas in quoted field lists do not introduce new cache directives.
+  let start = 0, quoted = false, noStore = false;
+  for (let i = 0; i <= cacheControl.length; i++) {
+    const char = cacheControl[i];
+    if (quoted && char === "\\") i++;
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === "," || i === cacheControl.length)) {
+      const directive = cacheControl.slice(start, i).trim().toLowerCase();
+      if (directive === "must-understand") return false; // Can override no-store.
+      if (directive === "no-store") noStore = true;
+      start = i + 1;
+    }
+  }
+  return noStore && !quoted;
+}
+
 function meetsExpectation(id: SecurityCheck, https: boolean, header: (name: string) => string): boolean {
   switch (id) {
     case "https": return https;
     case "nosniff": return header("x-content-type-options").toLowerCase() === "nosniff";
     case "csp": return !!header("content-security-policy");
     case "referrer": return !!header("referrer-policy");
+    case "framing": return restrictsFraming(header("content-security-policy"), header("x-frame-options"));
+    case "coop": return /^same-origin(?:; *report-to="(?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\["\\])*")?$/.test(header("cross-origin-opener-policy"));
+    case "no-store": return forbidsStorage(header("cache-control"));
     case "hsts": {
       const ages = header("strict-transport-security").split(";").filter(s => /^\s*max-age\s*=/i.test(s));
       return https && ages.length === 1 && /^\s*max-age\s*=\s*(?:0*[1-9]\d*|"0*[1-9]\d*")\s*$/i.test(ages[0]);
@@ -99,7 +146,7 @@ function count(value: unknown): value is number {
 // copying any unsupported fields from a private connector into run evidence.
 export function readSecurityReport(value: unknown): SecurityReport | null {
   if (!value || typeof value !== "object") return null;
-  const { mode, documents, apiResponses, checks } = value as Partial<SecurityReport>;
+  const { mode, documents, apiResponses, checks, observedScope, scopeVersion } = value as Partial<SecurityReport>;
   if ((mode !== "report" && mode !== "enforce") || !count(documents) || !count(apiResponses) ||
       !Array.isArray(checks) || !checks.length || checks.length > SECURITY_CHECKS.length) return null;
   const rows: SecurityReport["checks"] = [];
@@ -110,7 +157,9 @@ export function readSecurityReport(value: unknown): SecurityReport | null {
         passed + failed + unavailable !== documents + (documentOnly(id) ? 0 : apiResponses)) return null;
     rows.push({ id, passed, failed, unavailable });
   }
-  return { mode, documents, apiResponses, checks: rows, status: outcome(rows) };
+  return { mode, documents, apiResponses, checks: rows, status: outcome(rows),
+    ...(scopeVersion === RESPONSE_SCOPE_VERSION && typeof observedScope === "string" &&
+      /^[0-9a-f]{64}$/.test(observedScope) && { observedScope, scopeVersion }) };
 }
 
 export function securityForPolicy(policy: Policy, value: unknown): SecurityReport | undefined {

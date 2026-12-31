@@ -7,7 +7,7 @@ import { readFile, readdir } from "node:fs/promises";
 const inputs = [
   "package.json", "package-lock.json", "prisma/schema.prisma",
   "index.html", "tsconfig.json", "vite.config.ts", "postcss.config.mjs",
-  "Dockerfile", ".dockerignore", "docker-entrypoint.sh",
+  "Dockerfile", ".dockerignore", "docker-entrypoint.sh", "docker-compose.yml",
   "scripts/automation-snapshot.mjs", "scripts/qualify-runtime.mjs",
   "scripts/qualification-identity.mjs", "scripts/qualification-plan.mjs", "scripts/qualification-evidence.mjs",
 ];

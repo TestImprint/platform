@@ -42,9 +42,19 @@ A case becomes **stale** when its current source definition differs from the rev
 
 Choose **Accept latest definition & retest** to freeze the current case revision and reset its current outcome to retest. Earlier execution history remains available. Review the corresponding requirement's latest definition as well, then collect new evidence. This makes changes to the accepted scope explicit.
 
+## Require security evidence
+
+In a draft or active release, open **Security evidence → Require a report**. Enter the exact commit SHA used by CI and select a matching [imported report](quality-lab.md#vulnerability-reports). You can save the requirement before a report arrives. Use the full SHA when possible. A shortened SHA must match the uploaded value exactly, including its length.
+
+**Upgrading to RC8** requires a fresh import of any SARIF report pinned before RC8. Older summaries lack the evidence needed to verify severity overrides and appear as invalid. Import the original report for the release commit, then use **Edit requirement** to attach it again. Other report formats keep their original eligibility.
+
+Only a passing report evaluated against a severity threshold satisfies the requirement. Missing, invalid, mismatched, failed and report-only evidence blocks approval. Use **Edit requirement** to attach a replacement after retesting. A later upload never replaces the selected report automatically. Verify the source, analysis scope and threshold with your CI system before approving. The commit label comes from the uploader.
+
+A signed-in member with both **Edit test plans and releases** and **Manage quality** can change the requirement or approve a release. Existing releases have no security requirement until one is added.
+
 ## Approve and preserve
 
-A plan is ready only when it contains at least one case and every selected case has current passing evidence. A release additionally requires every active requirement to have passing coverage in that release.
+A plan is ready only when it contains at least one case and every selected case has current passing evidence. A release additionally requires passing coverage for every active requirement and a passing report if security evidence is required.
 
 Completing ready plans and approving ready releases requires both **Edit test plans and releases** and **Manage quality**. Completed plans and released/archived releases lock evidence edits. Reopen them before changing scope or execution results. Archive completed work to retain its history. Only empty draft releases and plans without execution history can be deleted; cases with saved execution history remain part of their cycle.
 

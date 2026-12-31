@@ -9,23 +9,19 @@ type Reminder = { build: string; until: number };
 type Reason = "background" | "manual" | "refresh";
 
 // Track the original shell, not lazy chunks added as the user navigates.
-// CSS-only deployments can leave the module URL unchanged.
+// The entry script imports the app by hashed name, so a new build of the app
+// or its main stylesheet also renames the entry script.
 function buildOf(doc: Document) {
   const script = doc
     .querySelector('script[type="module"][src^="/assets/index-"]')
     ?.getAttribute("src");
-  const style = doc
-    .querySelector('link[rel="stylesheet"][href^="/assets/index-"]')
-    ?.getAttribute("href");
   if (
     !doc.getElementById("root") ||
     !script ||
-    !style ||
-    !/^\/assets\/index-[\w-]+\.js$/.test(script) ||
-    !/^\/assets\/index-[\w-]+\.css$/.test(style)
+    !/^\/assets\/index-[\w-]+\.js$/.test(script)
   )
     return null;
-  return script + "|" + style;
+  return script;
 }
 
 async function deployedBuild(signal: AbortSignal) {

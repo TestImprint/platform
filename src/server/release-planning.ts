@@ -2,6 +2,7 @@ import type { Prisma, TestPlanCase } from "@prisma/client";
 import { HTTPException } from "hono/http-exception";
 import { prisma } from "./db";
 import { getCurrentTestCaseDefinition } from "./definitions";
+import { readReleaseSecurity } from "./release-security";
 import { getQualityVerdict } from "./quality-verdict";
 import type { NativeDefectEvidence, PlanRunEvidence } from "../lib/release-api";
 
@@ -193,14 +194,25 @@ export async function getRequirementCoverage(workspaceId: string, requirementId:
 
 export async function getReleaseDetail(workspaceId: string, releaseId: string) {
   const release = await requireRelease(workspaceId, releaseId);
-  const [plans, requirements] = await Promise.all([
+  const [plans, requirements, securityGate] = await Promise.all([
     prisma.testPlan.findMany({ where: { workspaceId, releaseId }, orderBy: { createdAt: "desc" } }),
     prisma.requirement.findMany({ where: { workspaceId, releaseId, status: "active" }, orderBy: { key: "asc" } }),
+    readReleaseSecurity(release),
   ]);
   const [planDetails, requirementDetails] = await Promise.all([
     Promise.all(plans.filter((plan) => plan.status !== "archived").map((plan) => getPlanDetail(workspaceId, plan.id))),
     Promise.all(requirements.map((requirement) => getRequirementCoverage(workspaceId, requirement.id))),
   ]);
   const readiness = summarizeCases(planDetails.flatMap((plan) => plan.cases));
-  return { ...release, plans: plans.map((plan) => ({ ...plan, readiness: planDetails.find((detail) => detail.id === plan.id)?.readiness || null })), requirements: requirementDetails, readiness: { ...readiness, requirements: requirements.length, uncoveredRequirements: requirementDetails.filter((item) => item.coverage.status !== "passed").length, ready: readiness.ready && requirementDetails.every((item) => item.coverage.status === "passed") } };
+  const uncoveredRequirements = requirementDetails.filter((item) => item.coverage.status !== "passed").length;
+  return {
+    ...release,
+    securityGate,
+    plans: plans.map((plan) => ({ ...plan, readiness: planDetails.find((detail) => detail.id === plan.id)?.readiness || null })),
+    requirements: requirementDetails,
+    readiness: {
+      ...readiness, requirements: requirements.length, uncoveredRequirements,
+      ready: readiness.ready && uncoveredRequirements === 0 && (!securityGate || securityGate.status === "passed"),
+    },
+  };
 }

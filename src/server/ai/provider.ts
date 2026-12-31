@@ -55,9 +55,12 @@ export async function requestStructured<T>(config: AIConfig, input: StructuredRe
   const { model, provider } = config;
   const maxTokens = input.maxTokens ?? 1024;
   const hosted = isHosted();
-  if (hosted && (probe || input.schemaName !== "RequirementsToTests" || provider !== "openai"
-    || model !== hostedSpecModel || config.apiKey !== hostedSpecKey() || config.baseURL !== "https://api.openai.com/v1"
-    || maxTokens !== 4096)) throw new AIResponseError("This AI task is unavailable in the hosted beta.");
+  const hostedTask = (input.schemaName === "RequirementsToTests" && maxTokens === 4096)
+    || (process.env.TESTIMPRINT_AI_SECURITY_GUIDANCE === "1" && input.schemaName === "SecurityGuidance" && maxTokens === 512);
+  if (hosted && (probe || !hostedTask || provider !== "openai"
+    || model !== hostedSpecModel || config.apiKey !== hostedSpecKey() || config.baseURL !== "https://api.openai.com/v1")) {
+    throw new AIResponseError("This AI task is unavailable in the hosted beta.");
+  }
   const options = { signal: input.signal, ...(input.timeout && { timeout: input.timeout }) };
   try {
     if (provider === "anthropic") {
@@ -75,9 +78,11 @@ export async function requestStructured<T>(config: AIConfig, input: StructuredRe
     const client = safeOpenAI(config, probe);
     const jsonMode = provider === "deepseek";
     // The compatibility helper moves some constraints (including priority
-    // enums) into descriptions. Ollama needs them in the decoding grammar.
+    // enums) into descriptions. Keep reviewed remediation choices in the
+    // schema itself so constrained decoders can return exact sentences.
     const native = provider === "ollama" && input.ollamaNativeSchema;
-    const schema = native ? z.toJSONSchema(input.schema) : zodOutputFormat(input.schema).schema;
+    const schema = native || input.schemaName === "SecurityGuidance"
+      ? z.toJSONSchema(input.schema) : zodOutputFormat(input.schema).schema;
     const system = jsonMode
       ? input.system + "\nRespond only with a JSON object matching this schema: " + JSON.stringify(schema)
       : input.system;

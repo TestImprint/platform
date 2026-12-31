@@ -6,8 +6,8 @@ import { SECURITY_CHECKS, type SecurityReport } from "@/lib/security-policy";
 
 const modes = [
   { value: "off", label: "Off", note: "New runs skip security checks. Previous results stay available." },
-  { value: "report", label: "Report only", note: "Record results on new runs without affecting the release gate." },
-  { value: "enforce", label: "Enforce", note: "Block the release gate when checks fail or evidence is unavailable." },
+  { value: "report", label: "Report only", note: "Record results on new runs without affecting the run’s quality verdict." },
+  { value: "enforce", label: "Enforce", note: "Fail the run’s quality check when checks fail or evidence is unavailable." },
 ] as const;
 
 export function SecurityPolicy({ policy, onChange, canManage }: {
@@ -26,7 +26,7 @@ export function SecurityPolicy({ policy, onChange, canManage }: {
             Check page and API responses during normal test runs. No extra requests are sent.
           </p>
         </div>
-        <fieldset aria-label="Security mode" className="grid w-full min-w-0 grid-cols-[.7fr_1.3fr_1fr] rounded-lg border border-white/10 bg-black/20 p-1 sm:w-80">
+        <fieldset disabled={!canManage} aria-label="Security mode" className="grid w-full min-w-0 grid-cols-[.7fr_1.3fr_1fr] rounded-lg border border-white/10 bg-black/20 p-1 sm:w-80">
           {modes.map(({ value, label }) => (
             <label key={value} className="min-w-0">
               <input type="radio" name="security-mode" value={value} checked={securityMode === value}
@@ -42,7 +42,7 @@ export function SecurityPolicy({ policy, onChange, canManage }: {
         {modes.find(mode => mode.value === securityMode)?.note}
       </p>
       {enabled && (
-        <fieldset className="mt-5 min-w-0">
+        <fieldset disabled={!canManage} className="mt-5 min-w-0">
           <legend className="mb-2 text-xs font-semibold text-slate-200">Security checks · {securityChecks.length} selected</legend>
           <div className="grid gap-x-6 md:grid-cols-2">
             {SECURITY_CHECKS.map(({ id, label, description, scope }) => (
@@ -87,12 +87,12 @@ export function SecurityStatus({ status }: { status: SecurityReport["status"] })
   );
 }
 
-type SecurityRun = { id: string; flowName: string; createdAt: string; security: SecurityReport };
+type SecurityRun = import("@/lib/security-center").RunEvidence;
 
 export function SecurityHistory({ workspaceId, timeAgo }: { workspaceId?: string; timeAgo: (date: string) => string }) {
   const { data, isPending, error } = useQuery({
     queryKey: ["quality", "security-runs", workspaceId],
-    queryFn: ({ signal }) => fetchJson<{ runs: SecurityRun[] }>("/api/quality/security-runs", { signal }),
+    queryFn: ({ signal }) => fetchJson<{ runs: SecurityRun[] }>("/api/quality/security-runs", { signal, headers: workspaceId ? { "X-Workspace": workspaceId } : {} }),
     enabled: !!workspaceId,
   });
   return (

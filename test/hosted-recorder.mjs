@@ -42,7 +42,7 @@ await withHostedAuth("production", async ({ prisma }) => {
     assert.equal(expiresIn, 60);
     return code;
   };
-  const exchange = (code, status = 200) => request("auth/desktop-exchange", status, {}, { code, recorderVersion: "0.1.1" });
+  const exchange = (code, status = 200, recorderVersion = "1.0.0") => request("auth/desktop-exchange", status, {}, { code, recorderVersion });
 
   await request("auth/desktop-handoff", 401, {}, { suiteId: suite.id });
   await request("auth/desktop-handoff", 409, { ...headers, "X-Recorder-User": "stale" }, { suiteId: suite.id });
@@ -53,6 +53,9 @@ await withHostedAuth("production", async ({ prisma }) => {
   const expired = await launch();
   clearExpiredDesktopHandoffs(Date.now() + 61_000);
   await exchange(expired, 401);
+  // Keep the published preview working during the transition to the 1.0 recorder.
+  assert.equal((await exchange(await launch(), 200, "0.1.1")).expiresIn, 900);
+  await exchange(await launch(), 426, "0.1.0");
   const outdated = await launch();
   await request("auth/desktop-exchange", 426, {}, { code: outdated });
   await exchange(outdated, 401);
