@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 550" fill="none">
+  <defs>
+    <!-- The three layers share the same isometric profile. -->
+    <path id="face" d="M-174-18 -32-100Q0-118 32-100L174-18Q205 0 174 18L32 100Q0 118-32 100L-174 18Q-205 0-174-18Z"/>
+    <path id="edge" d="M-189.5 0Q-189.5 9-174 18L-32 100Q0 118 32 100L174 18Q189.5 9 189.5 0V18Q189.5 27 174 36L32 118Q0 136-32 118L-174 36Q-189.5 27-189.5 18Z"/>
+    <path id="rim" d="M-189.5 0Q-189.5 9-174 18L-32 100Q0 118 32 100L174 18Q189.5 9 189.5 0"/>
+    <linearGradient id="blue" x2=".7" y2="1">
+      <stop stop-color="#1f6cf9"/><stop offset=".52" stop-color="#1436a2"/><stop offset="1" stop-color="#395afe"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1=".1" x2=".75" y2="1">
+      <stop stop-color="#098be8"/><stop offset=".5" stop-color="#157ce0"/><stop offset="1" stop-color="#16e9f6"/>
+    </linearGradient>
+    <linearGradient id="crystal" x1="0" x2=".88" y2=".94">
+      <stop stop-color="#6deaff"/><stop offset=".28" stop-color="#3988ff"/><stop offset=".7" stop-color="#154ddf"/><stop offset="1" stop-color="#377dff"/>
+    </linearGradient>
+    <linearGradient id="bevel">
+      <stop stop-color="#5bc5ff"/><stop offset=".025" stop-color="#4180ff"/><stop offset=".09" stop-color="#275df4"/>
+      <stop offset=".35" stop-color="#1544b6"/><stop offset=".46" stop-color="#275eff"/><stop offset=".498" stop-color="#578eff"/>
+      <stop offset=".54" stop-color="#183dd7"/><stop offset=".8" stop-color="#082b93"/><stop offset=".94" stop-color="#1159e8"/>
+      <stop offset=".995" stop-color="#5fb6ff"/>
+    </linearGradient>
+    <linearGradient id="glass">
+      <stop stop-color="#dafaff"/><stop offset=".03" stop-color="#1acafb"/><stop offset=".09" stop-color="#0fa3e8"/>
+      <stop offset=".42" stop-color="#0875e0"/><stop offset=".5" stop-color="#77faff"/><stop offset=".58" stop-color="#027dc7"/>
+      <stop offset=".92" stop-color="#03afb7"/><stop offset="1" stop-color="#85fbff"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="1" x2="1" y2=".1">
+      <stop stop-color="white" stop-opacity=".65"/><stop offset=".24" stop-color="white" stop-opacity=".02"/>
+      <stop offset=".55" stop-color="white" stop-opacity=".15"/><stop offset=".56" stop-color="white" stop-opacity="0"/>
+      <stop offset=".85" stop-color="white" stop-opacity=".05"/><stop offset="1" stop-color="white" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="light" x2="1" y2=".35">
+      <stop stop-color="#eefeff"/><stop offset=".3" stop-color="#99ffff"/><stop offset=".66" stop-color="#77bdff"/>
+      <stop offset="1" stop-color="#defbff"/>
+    </linearGradient>
+    <linearGradient id="badge" x2=".9" y2=".85">
+      <stop stop-color="#275392"/><stop offset=".5" stop-color="#143666"/><stop offset="1" stop-color="#10244c"/>
+    </linearGradient>
+    <linearGradient id="outline" x1=".7" x2=".35" y2="1">
+      <stop stop-color="#a8dcff" stop-opacity=".84"/><stop offset=".42" stop-color="#458dff" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#86b7fc" stop-opacity=".26"/>
+    </linearGradient>
+    <filter id="halo" x="-.8" y="-1" width="2.6" height="3"><feGaussianBlur stdDeviation="22"/></filter>
+    <filter id="glow" x="-3" y="-3" width="7" height="7"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="shade" x="-.75" y="-.75" width="2.5" height="3">
+      <feDropShadow dy="12" stdDeviation="10" flood-color="#020d2d" flood-opacity=".65"/>
+    </filter>
+    <radialGradient id="fade"><stop offset=".43" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="vignette"><ellipse cx="380" cy="289" rx="508" ry="269" fill="url(#fade)"/></mask>
+    <pattern id="grid" width="128" height="74" patternUnits="userSpaceOnUse">
+      <path d="M0 0 128 74M0 74 128 0" stroke="#5b98fc" stroke-width="1"/>
+    </pattern>
+    <g id="node">
+      <circle r="6" fill="#09dcff" filter="url(#glow)"/>
+      <circle r="3.4" fill="#e4feff" stroke="#3cddff" stroke-width="2"/>
+    </g>
+    <g id="badge-frame" filter="url(#shade)">
+      <rect x="-37" y="-33" width="74" height="74" rx="19" fill="#0e2952" stroke="#2f63a8"/>
+      <rect x="-37" y="-37" width="74" height="74" rx="19" fill="url(#badge)" stroke="url(#outline)" stroke-width="1.6"/>
+      <rect x="-34" y="-34" width="68" height="68" rx="16" fill="url(#shine)" opacity=".2"/>
+    </g>
+  </defs>
+
+  <!-- The circuit diagram extends beyond the edges of the platform. -->
+  <g mask="url(#vignette)">
+    <rect width="760" height="550" fill="url(#grid)" opacity=".24"/>
+    <path stroke="#5c98fb" stroke-width="1.2" opacity=".6" d="m-42 370 413-239q12-7 24 0l253 146q10 6 20 0l102-59M-12 229l236 137v48q0 10 10 16l203 117M3 456l131-76M486 273l193-111q8-5 8-14V0M280 0v107q0 7-7 11l-83 48M483 458 787 282"/>
+    <path stroke="#5ab9ff" stroke-width="1.6" stroke-dasharray="4 5" d="M120 143v70q0 9 8 14l99 57M606 107l-120 69M646 350v-60q0-9-8-14l-99-57M128 409l120-69"/>
+  </g>
+  <use href="#node" x="120" y="222"/><use href="#node" x="539" y="145"/>
+  <use href="#node" x="646" y="283"/><use href="#node" x="191" y="373"/>
+  <use href="#node" x="280" y="112"/><use href="#node" x="549" y="420"/>
+  <g transform="translate(380 347)">
+    <use href="#face" y="48" fill="#1953fe" opacity=".65" filter="url(#halo)"/>
+    <use href="#edge" fill="url(#bevel)" stroke="#417ffc" stroke-width="1.4"/>
+    <use href="#face" fill="url(#blue)" stroke="#648aff" stroke-width="2"/>
+    <use href="#face" transform="scale(.91)" stroke="#71aaff" opacity=".7"/>
+    <use href="#rim" y="15" stroke="#619fff" stroke-width="1.2"/>
+    <use href="#face" y="-22" fill="#001248" filter="url(#halo)"/>
+    <use href="#rim" y="-45" stroke="#16fbff" stroke-width="20" opacity=".62" filter="url(#halo)"/>
+    <g transform="translate(0 -70)">
+      <use href="#edge" fill="url(#glass)" stroke="#77fcff" stroke-width="1.5"/>
+      <use href="#face" fill="url(#aqua)" stroke="#8fffff" stroke-width="2"/>
+      <use href="#face" transform="scale(.94)" stroke="#9afffd"/>
+      <use href="#rim" y="15" stroke="#a6ffff" opacity=".7"/>
+      <use href="#face" y="-19" fill="#043097" filter="url(#halo)"/>
+      <use href="#rim" y="-42" stroke="#0065ff" stroke-width="26" opacity=".85" filter="url(#halo)"/>
+    </g>
+    <g transform="translate(0 -140)">
+      <use href="#edge" fill="url(#bevel)" stroke="#99d8ff" stroke-width="1.6"/>
+      <use href="#face" fill="url(#crystal)" stroke="url(#light)" stroke-width="2.8"/>
+      <use href="#face" fill="url(#shine)"/>
+      <use href="#face" transform="scale(.94)" stroke="#beffff" stroke-opacity=".55" stroke-width="1.1"/>
+      <use href="#rim" y="14" stroke="#87eaff" stroke-opacity=".68"/>
+      <g transform="matrix(3.9 2.25 -3.9 2.25 8 -84)" stroke-linecap="round" stroke-linejoin="round">
+        <path stroke="white" stroke-width="3.1" d="M2.5 21.5C2.8 18 2.1 13 5.6 8.5C8.6 4.5 12.8 2.4 18.3 2.4C26.3 2.4 33 8.2 34.2 15.3M3.4 29C7.3 25.4 7.6 22 7.8 17.5A10.6 10.6 0 0 1 29 17.7M7.2 34C12.6 28.7 13 24.4 13.1 17.8A5.3 5.3 0 0 1 23.7 17.8V21M13.2 36.8C17.2 31.6 18.4 25.1 18.4 18.1"/>
+        <path stroke="#5affe0" stroke-width="4" d="M22 30L27.5 35.5L38 23.2"/>
+      </g>
+    </g>
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3">
+    <g transform="translate(120 143) rotate(-9)">
+      <use href="#badge-frame" stroke-width="1"/>
+      <path stroke="#74cfff" d="m-10-10-11 10 11 10m20-20 11 10-11 10M5-16-5 16"/>
+    </g>
+    <g transform="translate(606 107) rotate(9)">
+      <use href="#badge-frame" stroke-width="1"/>
+      <g stroke="#56f6cc">
+        <rect x="-15" y="-16" width="30" height="35" rx="5"/>
+        <rect x="-7" y="-20" width="14" height="9" rx="3" fill="#173565"/>
+        <path d="m-7 3 5 5L8-2"/>
+      </g>
+    </g>
+    <g transform="translate(646 350) rotate(7)">
+      <use href="#badge-frame" stroke-width="1"/>
+      <path d="M-10-15Q-10-20-5-17L17-3Q22 0 17 3L-5 17Q-10 20-10 15Z" stroke="#66e6ff" fill="#66e6ff" fill-opacity=".25"/>
+    </g>
+    <g transform="translate(128 409) rotate(-7)">
+      <use href="#badge-frame" stroke-width="1"/>
+      <path stroke="#97abff" d="M-17-16v32h36M-7 6V-4M3 6v-22M13 6V-9"/>
+    </g>
+  </g>
+</svg>

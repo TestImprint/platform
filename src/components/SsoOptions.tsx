@@ -25,24 +25,22 @@ function HostedSso() {
     window.location.assign(url);
   }
   return (
-    <details className="rounded-xl border border-white/15 text-sm text-slate-300">
-      <summary className="cursor-pointer px-4 py-3 text-center font-semibold text-white">Sign in with SSO</summary>
-      <div className="grid gap-3 border-t border-white/10 p-4">
-        <label className="grid gap-2">Workspace sign-in link
-          <input className="min-w-0 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-white"
-            type="text" autoComplete="off" spellCheck={false} value={link}
+    <details className="auth-sso">
+      <summary className="auth-secondary">Sign in with SSO</summary>
+      <div className="grid min-w-0 gap-3 pt-4">
+        <label className="auth-field">Workspace sign-in link
+          <input className="auth-sso-link" type="text" autoComplete="off" spellCheck={false} value={link}
             placeholder="Paste your SSO link" aria-invalid={invalid}
             onChange={event => { setLink(event.target.value); setInvalid(false); }}
             onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); signIn(); } }} />
         </label>
-        {invalid && <p role="alert" className="text-rose-300">Enter a valid TestImprint SSO link.</p>}
-        <p className="text-xs leading-relaxed text-slate-400">First time? Sign in normally, then connect your work account in Settings → Single sign-on to get your link.</p>
+        {invalid && <p role="alert">Enter a valid TestImprint SSO link.</p>}
+        <p className="text-xs leading-relaxed">First time? Sign in normally, then connect your work account in Settings → Single sign-on to get your link.</p>
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
           Remember this link on this device
         </label>
-        <button type="button" className="rounded-lg bg-cyan-400/10 px-4 py-2.5 font-semibold text-cyan-200 hover:bg-cyan-400/20"
-          onClick={signIn}>Continue with SSO</button>
+        <button type="button" className="auth-secondary" onClick={signIn}>Continue with SSO</button>
       </div>
     </details>
   );
@@ -82,12 +80,12 @@ function DiscoverProviders({ email, token }: { email: string; token?: string }) 
         <a
           key={connection.id}
           href={ssoUrl(`/api/auth/sso/${encodeURIComponent(connection.id)}/start`, token)}
-          className="inline-flex items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-4 py-3 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
+          className="auth-secondary"
         >
           Continue with {connection.name}
         </a>
       ))}
-      <p className="text-center text-xs text-slate-400">or use your password</p>
+      <p className="auth-divider">or use your password</p>
     </div>
   );
 }

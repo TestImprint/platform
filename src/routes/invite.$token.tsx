@@ -17,8 +17,6 @@ function InvitePage() {
   );
 }
 
-const primary = "block w-full rounded-full bg-cyan-400 px-4 py-3 text-center text-sm font-bold text-slate-900 hover:bg-cyan-300 disabled:opacity-50";
-
 function InviteActions({ invitation: { email, token, workspace } }: { invitation: InvitedAccount }) {
   const { data: user, isPending, error } = useQuery(authQueryOptions);
   const wrongAccount = user && user.email.toLowerCase() !== email.toLowerCase();
@@ -37,25 +35,25 @@ function InviteActions({ invitation: { email, token, workspace } }: { invitation
   });
 
   if (isPending) return <p role="status" className="mt-4 text-center text-sm">Checking your account…</p>;
-  if (error) return <p role="alert" className="mt-4 text-sm text-rose-300">{error.message}</p>;
+  if (error) return <p role="alert" className="mt-4">{error.message}</p>;
 
   return (
-    <div className="mt-5 grid gap-3 text-center text-sm text-slate-300">
-      <p className="break-words">For <strong className="text-white">{email}</strong></p>
+    <div className="mt-5 grid gap-3 text-center">
+      <p>For <strong>{email}</strong></p>
       {!user ? (
         <>
-          <Link to="/signup" search={{ invite: token }} reloadDocument className={primary}>Create account</Link>
-          <Link to="/signin" search={{ invite: token }} className="rounded-full border border-white/15 px-4 py-3 font-semibold hover:bg-white/5">Sign in</Link>
+          <Link to="/signup" search={{ invite: token }} reloadDocument className="auth-primary">Create account</Link>
+          <Link to="/signin" search={{ invite: token }} className="auth-secondary">Sign in</Link>
         </>
       ) : (
         <>
           {wrongAccount && (
-            <p className="break-words text-amber-200">You're signed in as {user.email}. Switch to the invited account to join.</p>
+            <p>You're signed in as {user.email}. Switch to the invited account to join.</p>
           )}
-          <button type="button" className={primary + " break-words"} disabled={action.isPending} onClick={() => action.mutate()}>
+          <button type="button" className="auth-primary" disabled={action.isPending} onClick={() => action.mutate()}>
             {action.isPending ? "Please wait…" : wrongAccount ? "Sign out and switch accounts" : `Join ${workspace.name}`}
           </button>
-          {action.error && <p role="alert" className="text-rose-300">{action.error.message}</p>}
+          {action.error && <p role="alert">{action.error.message}</p>}
         </>
       )}
     </div>

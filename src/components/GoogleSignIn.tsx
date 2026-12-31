@@ -25,25 +25,22 @@ export function GoogleSignIn({ signup = false, invite }: { signup?: boolean; inv
   return (
     <div className="grid gap-3">
       {hash === "google-link" && (
-        <p role="status" className="text-sm text-cyan-100">
+        <p role="status">
           Sign in with your TestImprint password first. Then link Google in Settings under Profile.
         </p>
       )}
       {hash === "google-error" && (
-        <p role="alert" className="text-sm text-rose-300">
+        <p role="alert">
           Google sign-in didn’t finish. {signup
             ? "Use the Gmail or Google Workspace address approved for this beta or invitation."
             : "Use your linked Google account. New to the beta? Sign up with your approved email."}
         </p>
       )}
-      <a href={href} referrerPolicy="no-referrer"
-        className="inline-flex min-h-11 items-center justify-center gap-3 rounded-full border border-[#747775] bg-white px-4 py-2.5 text-sm font-medium text-[#1f1f1f] transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300">
+      <a href={href} referrerPolicy="no-referrer" className="auth-secondary">
         <GoogleMark />
         {signup ? "Sign up with Google" : "Sign in with Google"}
       </a>
-      <div className="flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
-        <span className="h-px flex-1 bg-white/10" />or use email<span className="h-px flex-1 bg-white/10" />
-      </div>
+      <div className="auth-divider" aria-hidden="true">or use email</div>
     </div>
   );
 }
